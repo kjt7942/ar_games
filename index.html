@@ -42,6 +42,12 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));widt
 @keyframes pop{from{opacity:0;scale:.6}}
 @keyframes hop{from{transform:translateY(2.5em) rotate(-3deg)}to{transform:translateY(-2.5em) rotate(3deg)}}
 @keyframes chase{from{transform:scaleX(-1) translateY(.9em) rotate(-3deg)}to{transform:scaleX(-1) translateY(-.9em) rotate(3deg)}}
+@media(min-aspect-ratio:1/1){
+  main{height:84em}main section{width:clamp(38em,calc((100vw - 90em)/3 - 2.2em),50em)}
+  nav{inset:auto .6em .7em;height:auto;gap:.8em}
+  main button,main button+button{display:grid;place-items:end center;aspect-ratio:1.007;background:url(img/ar/solo.webp) center/100% 100%;box-shadow:none;border-radius:20%;padding:0 0 .16em;font-size:4.5em;line-height:1.2;--d:#0f2587}
+  main button+button{background-image:url(img/ar/duo.webp);--d:#a53408}
+}
 @media(max-aspect-ratio:1/1){
   body{font-size:min(1vw,.5dvh)}.sky{background-position:30% center}
   .stage{left:calc(50% - 50em);width:100em;bottom:auto;height:98em}
@@ -85,7 +91,7 @@ document.querySelectorAll("main button").forEach(b => b.onclick = () => {
   document.documentElement.requestFullscreen?.().catch(() => {});
   window.gameAudio ??= new AudioContext(); gameAudio.resume();
   const f = document.createElement("iframe"), name = b.closest("section").dataset.game;
-  f.allow = "camera; fullscreen; autoplay; screen-wake-lock"; f.title = name; f.src = `${name}/?n=${b.dataset.n}`;
+  f.allow = "camera; fullscreen; autoplay; screen-wake-lock"; f.title = name; f.src = `${name}/?n=${b.dataset.n}${/[?&]debug/.test(location.search) ? "&debug" : ""}`;
   history.pushState({ game: name }, ""); document.body.append(f); f.focus();
   window.goatcounter?.count?.({ path: `/ar_games/${name}/`, title: b.closest("section").querySelector("b").textContent });
 });

@@ -42,11 +42,13 @@ export function label(g, s, x, y, size, color = "#fff", align = "center") {
 /* game: { title, help, start(players, now, W, H, ac), draw(g, W, H, slots, now, dt, lag) -> 끝나면 결과 객체 }
    slots[i] = i번 참가자의 관절 33개 [{x,y,v}] (거울 좌표, 픽셀) 또는 null */
 export function run(game) {
+  // 인원은 메인 화면에서 고른다. 게임 주소로 바로 들어오면 메인으로 보낸다
+  if (!window.frameElement) return location.replace("../");
   stage.mount(game);
-  const host = window.frameElement ? parent : null, root = (host || window).document;   // 메인 화면 안에서 열렸으면 host = 메인 화면
+  const root = parent.document, players = new URLSearchParams(location.search).get("n") === "2" ? 2 : 1;
   const $ = s => document.querySelector(s), c = $("canvas"), v = $("video"), g = c.getContext("2d");
   const menu = $("#menu"), msg = $("#msg"), quit = $("#quit");
-  let worker, loaded = false, pending = false, busy = false, playing = false, players = 1, people = [], lastV = -1, lastDet = 0, live = [], frames = [], log = [], pool = [], lag = 100, fps = 0, prev = 0, ready = 0, tick = 0;
+  let worker, loaded = false, pending = false, busy = false, playing = false, people = [], lastV = -1, lastDet = 0, live = [], frames = [], log = [], pool = [], lag = 100, fps = 0, prev = 0, ready = 0, tick = 0;
 
   const ask = (m, img) => new Promise((ok, no) => {
     const { port1, port2 } = new MessageChannel();
@@ -108,12 +110,12 @@ export function run(game) {
     msg.textContent = typeof text === "string" ? text : "";
     if (typeof text !== "string") stage.finish(text, players, game.scene || game.track);
   }
-  quit.onclick = () => host ? host.quitGame() : stop("그만했어요. 다시 해볼까요?");
-  menu.querySelectorAll(".player,#retry").forEach(b => b.onclick = async () => {
+  quit.onclick = () => parent.quitGame();
+  async function begin() {
     if (busy) return; busy = true; menu.dataset.loading = ""; delete menu.dataset.result; msg.textContent = "준비 중…";
     try {
-      ac ??= host?.gameAudio || new AudioContext(); ac.resume();
-      players = +b.dataset.n; people = []; reset();
+      ac = parent.gameAudio; ac.resume();
+      people = []; reset();
       await setup();
       navigator.wakeLock?.request("screen").catch(() => {});
       stage.show(true); menu.style.display = "none"; quit.style.display = "block";
@@ -121,7 +123,8 @@ export function run(game) {
     } catch (e) {
       msg.textContent = e.name === "NotAllowedError" ? "카메라 권한이 필요해요. 주소창 왼쪽 아이콘에서 카메라를 허용해 주세요." : "시작 실패: " + e.message;
     } finally { delete menu.dataset.loading; busy = false; }
-  });
+  }
+  menu.querySelectorAll(".start").forEach(b => b.onclick = begin);
 
   function slots(W) {
     const size = p => Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
@@ -188,8 +191,7 @@ export function run(game) {
     }
   }
   requestAnimationFrame(frame);
-  const pick = new URLSearchParams(location.search).get("n");
-  if (host && pick) menu.querySelector(`.player[data-n="${pick === "2" ? 2 : 1}"]`).click();
+  begin();
 }
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 export const versus = s => s.length === 1 ? { title: "최종 점수", points: s[0] + "점" }

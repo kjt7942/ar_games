@@ -17,22 +17,14 @@ img{display:block;width:100%;pointer-events:none}
 @keyframes float{from{transform:rotate(-1.5deg)}to{transform:translateY(-3%) rotate(1.5deg)}}
 @keyframes drift{from{transform:rotate(14deg)}to{transform:translate(6%,-14%) rotate(-9deg)}}
 .home,#quit{aspect-ratio:1;position:fixed;left:max(2.6vmin,env(safe-area-inset-left));top:max(2.6vmin,env(safe-area-inset-top));width:clamp(44px,13vmin,85px);z-index:1}
-#menu nav{position:absolute;bottom:3.2em;right:61%;display:flex;gap:1.5em;filter:drop-shadow(0 .8em .55em #10256f63)}
-#menu nav a{width:30em;height:14em;display:grid;place-items:center;position:relative}
-#menu nav img{position:absolute;inset:0}
-#menu nav span{position:relative;margin:3% 0 0 40%;font-size:4em;letter-spacing:-.045em;text-shadow:0 .1em #081559}
 .picker{position:absolute;left:73.5%;width:96em;transform:translateX(-50%);display:grid;justify-items:center;align-content:center;gap:2em}
 h1{font:inherit;margin:0;width:95em;transform:rotate(-4deg);filter:drop-shadow(0 .95em .6em #132b8a65)}
 h1 canvas{display:block;width:100%}
 .tag,.tips,.tips span{display:flex;align-items:center;justify-content:center;white-space:nowrap}
-.tag,.tips,.player span,.panel,.badge,.streak,.signal{paint-order:stroke fill;-webkit-text-stroke:.21em #0f2587;text-shadow:0 .11em #0b196d;letter-spacing:-.04em}
+.tag,.tips,.panel,.badge,.streak,.signal{paint-order:stroke fill;-webkit-text-stroke:.21em #0f2587;text-shadow:0 .11em #0b196d;letter-spacing:-.04em}
 .tag{font-size:5.3em;gap:.2em;line-height:1.35;margin-top:.15em}
 .tag img{width:1.43em;transform:rotate(-15deg)}
 .tag b{color:#fff451;font-weight:inherit}
-#menu section{display:flex;gap:3.9em;justify-content:center;filter:drop-shadow(0 1.2em .65em #18285e66)}
-.player{position:relative;width:42em;aspect-ratio:1.01}
-.player span{position:absolute;inset:66% 0 5%;display:grid;place-items:center;font-size:6.75em;line-height:1.1;white-space:nowrap}
-.player[data-n="2"] span{-webkit-text-stroke-color:#a53408;text-shadow:0 .1em #9b3102}
 .tips{gap:.9em;font-size:4.62em;line-height:1.35;margin-top:.33em}
 .tips img{height:1.84em;width:1.65em;object-fit:contain;margin-right:.18em}
 .tips span:last-child{color:#fff26c}
@@ -40,17 +32,14 @@ h1 canvas{display:block;width:100%}
 .panel:before{content:"";position:absolute;inset:0;z-index:-1;background:url(../img/ar/score.webp) center/100% 100% no-repeat}
 #msg{padding:0 1.15em 0 4.7em;font-size:4.3em;line-height:1.45;word-break:keep-all}
 #msg strong{display:block;font-size:1.6em;color:#ffeb57}
-.panel:has(#msg:empty),#menu[data-loading] :is(section,.tips),#menu:has(#msg:not(:empty)) .tag{display:none}
+#menu[data-loading] .picker .actions,#menu:not([data-loading]) .tips{display:none}
 #menu:not([data-loading]) .panel{height:24em}
 #menu:not([data-loading]) #msg{font-size:4.15em}
-#menu:has(#msg:not(:empty)) .tips{display:none}
 @media(max-aspect-ratio: 6/5){
  #menu{font-size:min(1vw,.56dvh)}
  #menu:before{background-size:auto 100%;background-position:30% center}
  .picker{left:50%;top:calc(50% - 18em);gap:2.1em}
  .king{width:100em;right:calc(50% - 50em);top:calc(50% - 87em)}
- #menu nav{bottom:auto;top:calc(50% + 73em);right:auto;gap:4em}
- #menu nav a{width:33em;height:15.4em}
  .fore{bottom:51%;left:-13em}
  .fore.right{bottom:62%}
  #menu[data-loading] .picker{top:calc(50% - 10em)}
@@ -77,8 +66,8 @@ h1 canvas{display:block;width:100%}
 .edge{position:absolute;bottom:-6vmin;left:-6vmin;width:15vmin;transform:rotate(20deg)}
 .edge+img{width:11vmin;bottom:5vmin;left:-5vmin;transform:rotate(-17deg)}
 .edge:last-child{left:auto;right:-6vmin;bottom:16vmin;width:10vmin}
-#menu[data-result] :is(.king,.picker,nav),#menu:not([data-result]) .finish{display:none}
-.finish{width:124em;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:2.2em;filter:drop-shadow(0 1em .6em #10256f55)}
+#menu[data-result] :is(.king,.picker),#menu:not([data-result]) .finish{display:none}
+.finish{position:relative;width:124em;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:2.2em;filter:drop-shadow(0 1em .6em #10256f55)}
 .trophy{width:100%;position:relative;aspect-ratio:2/1;background:url(../img/ar/reward.webp) center/contain no-repeat}
 .rank{position:absolute;top:35%;left:0;right:0;display:flex;justify-content:center;gap:1em;align-items:end}
 .rank img{width:10em;transform:rotate(-12deg)}
@@ -86,7 +75,7 @@ h1 canvas{display:block;width:100%}
 .rank img:last-child{transform:rotate(12deg)}
 .rank .empty{filter:grayscale(1) brightness(.72)}
 .tally{position:absolute;inset:54% 4% 6%;display:flex;align-items:center;justify-content:center;gap:4em}
-.tally b,.tally strong,.actions span,.change,#next b,#progress{font-weight:900;paint-order:stroke fill;-webkit-text-stroke:.2em #101969;text-shadow:0 .095em #0a1367;white-space:nowrap;line-height:1.1}
+.tally b,.tally strong,.actions span,#next b,#progress{font-weight:900;paint-order:stroke fill;-webkit-text-stroke:.2em #101969;text-shadow:0 .095em #0a1367;white-space:nowrap;line-height:1.1}
 #next b:before{content:"다음";display:block;font-size:.86em;color:#ffe854;margin-bottom:.14em}
 .tally b{font-size:8em}
 .tally strong{font-size:13em;color:#ffe642}
@@ -96,16 +85,16 @@ h1 canvas{display:block;width:100%}
 .actions button{background-image:url(../img/ar/retry.webp)}
 .actions span{font-size:6.65em}
 .actions button span{-webkit-text-stroke-color:#9e370b;text-shadow:0 .1em #9e370b}
-.change{font-size:4.6em;min-height:2em;text-decoration:underline;text-underline-offset:.2em}
+.tease{position:absolute;width:auto!important;height:50em;right:-38em;bottom:-3em;pointer-events:none;animation:sky 1.1s ease-in-out infinite alternate}.tease[hidden]{display:none}
 #progress{position:absolute;left:50%;transform:translateX(-50%);bottom:max(9vmin,40px);font-size:clamp(14px,4.2vmin,28px);background:url(../img/ar/score.webp) center/100% 100% no-repeat;box-sizing:border-box;padding:.44em .9em .54em 2.1em}
 #hud:not(.started) #progress{display:none}
 @media(max-aspect-ratio:6/5){
  .finish{width:99em;font-size:1em;gap:4em}
+ .tease{height:38em;right:2em;bottom:-34em}
  .trophy{aspect-ratio:auto;height:61em;background-size:100% 100%}
  .tally b{font-size:6.2em}.tally strong{font-size:9em}
  .actions{flex-direction:column;align-items:center;gap:2em}
  .actions>*{width:72%}.actions span{font-size:7.4em}
- .change{font-size:5.4em}
 }
 @media(prefers-reduced-motion:reduce){*,*:before{animation:none!important;transition:none!important}}
 `;
@@ -570,7 +559,6 @@ export const stage = {
     const scene = game.scene || game.track;
     document.body.style.setProperty("--field", `url(${dir}${scene}-field.webp)`);
     const edge = scene === "balloon" ? ["pink","blue","violet"] : scene === "fruit" ? ["apple","grapes","berry"] : [];
-    const links = [["balloon","풍선"],["wallfit","벽 통과"],["fruit","과일"]];
     document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
     document.body.innerHTML = `<canvas></canvas><video playsinline muted hidden></video>
       <div id="hud" hidden>
@@ -587,31 +575,25 @@ export const stage = {
           <h1 aria-label="${game.title}"><canvas width="1200" height="292" aria-hidden="true"></canvas></h1>
           <div class="tag">${img(scene === "fruit" ? "basket" : "hand")}${game.help}</div>
           <div class="panel"><div id="msg" role="status"></div></div>
-          <section aria-label="인원 선택">
-            <button class="player" data-n="1">${img("solo")}<span>1인 도전</span></button>
-            <button class="player" data-n="2">${img("duo")}<span>2인 대결</span></button>
-          </section>
           <div class="tips">${game.tips.map(([icon,tip]) => `<span>${img(icon)}${tip}</span>`).join("")}</div>
+          <div class="actions">
+            <button class="start"><span>다시 시작</span></button>
+            <a href="../"><span>메인으로</span></a>
+          </div>
         </div>
         <article class="finish" aria-label="게임 결과">
+          <img class="tease" src="../img/ar/kko-proud.webp" alt="" hidden>
           <div class="trophy">
             <div class="rank" role="img">${img("star").repeat(3)}</div>
             <div class="tally" role="status"><b></b><strong></strong></div>
           </div>
           <div class="actions">
-            <button id="retry"><span>다시 하기</span></button>
+            <button class="start" id="retry"><span>다시 하기</span></button>
             <a href="../"><span>다른 게임</span></a>
           </div>
-          <button class="change">인원 변경</button>
         </article>
-        <nav aria-label="다른 게임">${links.filter(([name]) => name !== scene).map(([name,label]) =>
-          `<a href="../${name}/">${img("tab-"+name)}<span>${label}</span></a>`).join("")}</nav>
       </div>`;
-    document.querySelector(".change").onclick = e => document.querySelector(`.player[data-n="${e.target.dataset.n}"]`).click();
-    if (window.frameElement) {
-      document.querySelector("#menu nav").remove();
-      document.querySelectorAll('a[href="../"]').forEach(a => a.onclick = e => { e.preventDefault(); parent.quitGame(); });
-    }
+    document.querySelectorAll('a[href="../"]').forEach(a => a.onclick = e => { e.preventDefault(); parent.quitGame(); });
     logo(document.querySelector("h1 canvas"), game.title.split(" "));
     board = document.querySelector("#hud");
     if (scene === "wallfit") {
@@ -644,9 +626,7 @@ export const stage = {
     const rank = menu.querySelector(".rank");
     rank.setAttribute("aria-label", "별 3개 중 " + stars + "개");
     [...rank.children].forEach((el,i) => el.classList.toggle("empty", i >= stars));
-    retry.dataset.n = players;
-    const change = menu.querySelector(".change");
-    change.dataset.n = 3 - players; change.textContent = players === 1 ? "2인 대결하기" : "1인 도전하기";
+    menu.querySelector(".tease").hidden = players > 1 || stars === 3;   // 혼자 별 3개를 못 받으면 꼬꼬가 옆에서 으스댄다
     retry.focus({ preventScroll: true, focusVisible: false });
   },
   count(g, x, y, size, digit) {
