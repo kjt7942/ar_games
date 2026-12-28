@@ -87,6 +87,7 @@ document.querySelectorAll("main button").forEach(b => b.onclick = () => {
   const f = document.createElement("iframe"), name = b.closest("section").dataset.game;
   f.allow = "camera; fullscreen; autoplay; screen-wake-lock"; f.title = name; f.src = `${name}/?n=${b.dataset.n}`;
   history.pushState({ game: name }, ""); document.body.append(f); f.focus();
+  window.goatcounter?.count?.({ path: `/ar_games/${name}/`, title: b.closest("section").querySelector("b").textContent });
 });
 window.quitGame = () => history.back();
 addEventListener("popstate", () => document.querySelector("iframe")?.remove());
@@ -154,4 +155,6 @@ navigator.serviceWorker?.register("sw.js");
   setTimeout(()=>{if(!dp&&!flag&&!box.classList.contains("show")){T.textContent="앱으로 설치하기";P.innerHTML="브라우저 메뉴 <b>⋮</b> → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 눌러 주세요.";ok.textContent="알겠어요";ok.onclick=no.onclick;show()}},6000);
 })();
 </script>
+<!-- 접속자 집계(GoatCounter). 게임별 집계는 1인·2인 버튼을 누를 때 센다 -->
+<script async src="https://gc.zgo.at/count.js" data-goatcounter="https://kjt7942.goatcounter.com/count" data-goatcounter-settings='{"path":"/ar_games/"}'></script>
 </body></html>
