@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-balloon.webp"><title>몸으로 풍선 터뜨리기</title></head><body>
+<script type="module">
+import { run, beep, versus, reduced } from "../motionkit.js";
+import { picture, sheet, lettering, scoreboard, fx } from "../motionart.js";
+const TIME = 45, RUSH = 10;
+let n, t0, balls, pops, next, score, combo, trail;
+const near = (p, a, b) => {      // 손이 지나간 선분과 풍선 사이 거리: 빠르게 휘둘러도 놓치지 않게
+  const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+};
+const colors = ["red","orange","lime","blue","violet","pink","gold","bomb"];
+const skins = colors.map(color => picture("r3d/" + color));
+const bursts = colors.map(color => sheet(color === "bomb" ? "boom" : "pop_" + color));
+const pang = lettering("pang"), rushTitle = lettering("lastten"), comboTitle = lettering("combo");
+const skin = b => b.bomb ? 7 : b.gold ? 6 : Math.floor(b.hue / 60);
+const depthOf = b => b.gold ? 1 : b.bomb ? .75 : Math.max(0, Math.min(1, (b.k - .85) / .35));
+let sound, noise;
+
+function pop(b) {
+  const src = sound.createBufferSource(), gain = sound.createGain(), t = sound.currentTime;
+  src.buffer = noise; src.playbackRate.value = b.bomb ? .45 : b.gold ? 1.4 : 1;
+  gain.gain.setValueAtTime(.43, t); gain.gain.exponentialRampToValueAtTime(.001, t + (b.bomb ? .32 : .105));
+  src.connect(gain).connect(sound.destination); src.start(t);
+}
+function explosion(g, b, ms, R) {
+  const r = R * (b.bomb ? .85 : b.k);
+  const frame = b.bomb ? Math.floor(ms * 16 / 700) : ms < 60 ? Math.floor(ms / 20) : 3 + Math.floor((ms - 60) * 13 / 580);
+  if (frame >= 16) return;
+  g.save();
+  if (reduced.matches) g.globalAlpha = .65 * (1 - ms / 700);
+  bursts[skin(b)](g, reduced.matches ? 2 : frame, b.x, b.y, r * (b.bomb ? 8 : b.gold ? 11.5 : 9.2));
+  g.restore();
+}
+function balloon(g, b, R, now) {
+  const r = R * b.k, z = depthOf(b), idx = skin(b);
+  const sway = reduced.matches ? 0 : Math.sin(b.a * 3) + (b.vx || 0) / (R * 10);
+  const bounce = reduced.matches ? 0 : Math.sin(b.a * 6) * .046;
+  // 풍선 크기·위치는 샘플과 동일하게 유지하고 부드러운 그림자만 더한다
+  fx.shadow(g, b.x + r * (.15 + .22 * z), b.y + r * (.24 + .28 * z), r * (1.22 + .26 * z), r * (1.4 + .26 * z), .2 + .26 * z);
+  if (b.gold) fx.glow(g, "gold", b.x, b.y, r * 2.3, reduced.matches ? .24 : .32 + .12 * Math.sin(now * .007));
+  g.save(); g.translate(b.x, b.y); g.rotate(Math.max(-.45, Math.min(.45, sway * .16))); g.scale(1 - bounce, 1 + bounce);
+  g.strokeStyle = "#fffe"; g.lineWidth = R * .04; g.beginPath(); g.moveTo(0, r * (b.gold ? .8 : 1.15));
+  g.quadraticCurveTo(sway * r * .3, r * 1.7, -sway * r * .15, r * 2.2); g.stroke();
+  const paint = skins[idx];
+  if (b.gold) paint(g, 0, 0, r * 2.9);
+  else paint(g, 0, r * .13, r * 2.61, r * 3.05);
+  g.restore();
+}
+function bomb(g, b, R, now) {
+  const r = R * .85, warn = b.on ? Math.min(1, b.on / .12) : 0;
+  fx.shadow(g, b.x + r * .22, b.y + r * .32, r * 1.32, r * 1.32, .32);
+  if (warn > 0 && !reduced.matches) fx.glow(g, "bomb", b.x, b.y, r * (1.6 + warn * .7), warn * .42);
+  g.save(); g.translate(b.x, b.y);
+  if (!reduced.matches) g.rotate(Math.sin(b.a * 4) * .14 + (b.vx || 0) / (R * 14));
+  skins[7](g, r * .12, -r * .12, r * 3.1);
+  if (!reduced.matches) {
+    const fx0 = r * .58, fy0 = -r * 1.02, sp = r * (.2 + .09 * Math.sin(now * .035));
+    fx.glow(g, "gold", fx0, fy0, sp * 2.4, .7);
+  }
+  g.restore();
+}
+
+function pushNearby(src, R) {
+  const reach = R * (src.gold || src.bomb ? 6.2 : 4.7), power = R * (src.gold || src.bomb ? 9.6 : 6.6);
+  for (const o of balls) {
+    if (o === src || o.dead || o.i !== src.i) continue;
+    const dx = o.x - src.x, dy = o.y - src.y, d = Math.hypot(dx, dy);
+    if (d >= reach || d < .01) continue;
+    const f = (1 - d / reach) ** 1.3 * power;
+    o.vx = (o.vx || 0) + (dx / d) * f;
+    o.vy = (o.vy || 0) + (o.y < R * 3.2 && dy < 0 ? 0 : (dy / d) * f * .65);
+  }
+}
+
+run({
+  track: "balloon", bpm: 136, duration: TIME,
+  title: "풍선 터뜨리기",
+  help: "<b>45초</b> 동안 손을 휘둘러 팡!",
+  tips: [["r3d/gold","금색 +5"],["r3d/bomb","폭탄 -3"],["star","5연속 2배"]],
+  start(p, now, W, H, ac) {
+    sound = ac;
+    if (!noise) {
+      noise = ac.createBuffer(1, Math.ceil(ac.sampleRate * .18), ac.sampleRate);
+      const data = noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    n = p; t0 = now; next = now; balls = []; pops = []; score = Array(p).fill(0); combo = Array(p).fill(0);
+    trail = Array.from({ length: p * 2 }, () => []);
+  },
+  draw(g, W, H, slots, now, dt) {
+    const el = (now - t0) / 1000, lane = W / n, R = Math.min(lane, H) * .085, rush = el > TIME - RUSH;
+    if (el > TIME) return versus(score);
+    if (now > next) {
+      next = now + (rush ? 330 : 720 - el * 6);
+      const r = Math.random(), type = { bomb: r < .14, gold: r > .93 }, fx0 = Math.random(), hue = Math.random() * 360, k = type.gold ? .8 : .85 + Math.random() * .35;
+      const s = H * (.2 + Math.random() * .12 + el * .003) * (type.gold ? 1.4 : 1);
+      for (let i = 0; i < n; i++) balls.push({ i, ...type, hue, k, s, x0: i * lane + R * 1.4 + fx0 * (lane - R * 2.8), x: 0, y: H + R * 1.5, a: fx0 * 6, ox: 0, vx: 0, vy: 0 });
+    }
+    slots.forEach((p, i) => [[15, 19], [16, 20]].forEach(([w, f], h) => {
+      const q = trail[i * 2 + h];
+      while (q.length && now - q[0].t > 190) q.shift();
+      if (!p || p[w].v < .5) return;
+      const pt = { x: p[w].x + (p[f].x - p[w].x) * .5, y: p[w].y + (p[f].y - p[w].y) * .5, t: now }, z = q.at(-1);
+      if (!z || z.x !== pt.x || z.y !== pt.y) q.push(pt); else z.t = now;
+    }));
+    const dampV = Math.exp(-dt * 7.5), dampO = Math.exp(-dt * 3.2);
+    for (const b of balls) {
+      if (b.vx || b.vy || b.ox) {
+        b.ox = (b.ox + b.vx * dt) * dampO;
+        b.vx *= dampV; b.vy *= dampV;
+        if (Math.abs(b.vx) < .1 && Math.abs(b.vy) < .1 && Math.abs(b.ox) < .1) b.vx = b.vy = b.ox = 0;
+      }
+      b.y -= b.s * dt - b.vy * dt; b.a += dt;
+      const minX = b.i * lane + R * 1.05, maxX = (b.i + 1) * lane - R * 1.05;
+      b.x = Math.max(minX, Math.min(maxX, b.x0 + Math.sin(b.a * 1.7) * R * .3 + b.ox));
+      const r = R * (b.bomb ? .85 : b.k * 1.2);
+      const hands = [0, 1].map(h => trail[b.i * 2 + h]).filter(q => q.length);
+      let hit;
+      if (b.bomb) {
+        const on = hands.some(q => Math.hypot(q.at(-1).x - b.x, q.at(-1).y - b.y) < r * .75);
+        b.on = on ? (b.on || 0) + dt : 0; hit = b.on > .12;
+      } else hit = hands.some(q => near(b, q.at(-2) || q.at(-1), q.at(-1)) < r);
+      if (hit && b.y < H) {
+        b.dead = true; let d;
+        const col = colors[skin(b)];
+        if (b.bomb) { d = -3; combo[b.i] = 0; beep([140, 80, 50], .12, "sawtooth", .3); }
+        else { combo[b.i]++; d = (b.gold ? 5 : 1) * (combo[b.i] >= 5 ? 2 : 1); beep(b.gold ? [880, 1175, 1568] : 500 + Math.min(combo[b.i], 12) * 60, .07, "square", .1); }
+        score[b.i] = Math.max(0, score[b.i] + d);
+        const big = b.gold || combo[b.i] >= 5 && combo[b.i] % 5 === 0;
+        pushNearby(b, R);
+        fx.hit({ x: b.x, y: b.y, W, H, r: R * (b.bomb ? 1 : b.k), color: col, big, bomb: b.bomb, now });
+        fx.score({ x: b.x, y: b.y, W, H, R, d, text: d > 0 ? "+" + d : "" + d, player: b.i, color: b.gold ? "gold" : b.i ? "cyan" : col, now });
+        pops.push({ b, combo: combo[b.i], x: b.x, y: b.y, t: now });
+        pop(b);
+      } else if (b.y < -R * 2.5) { b.dead = true; if (!b.bomb) combo[b.i] = 0; }
+    }
+    balls = balls.filter(b => !b.dead); pops = pops.filter(p => now - p.t < 700);
+    balls.sort((a, b) => depthOf(a) - depthOf(b));
+    if (n === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
+    for (const b of balls) b.bomb ? bomb(g, b, R, now) : balloon(g, b, R, now);
+    for (const { b, t } of pops) explosion(g, b, now - t, R);
+    trail.forEach((q, i) => fx.hand(g, q, R, i >= 2, combo[i >> 1] || 0, now));
+    for (const p of pops) {
+      const age = (now - p.t) / 1000;
+      const mid = (p.b.i + .5) * W / n;
+      if (p.b.gold && p.combo !== 5) pang(g, mid, H * .3, R * 2.6, age, .68);
+      if (p.combo === 5) comboTitle(g, mid, H * .3, R * 2.6, age, .68);
+    }
+    scoreboard(score, Math.ceil(TIME - el) + "초", TIME - el <= 10, combo);
+    if (rush) rushTitle(g, W / 2, H * .75, Math.min(R * 1.23, W * .14), el - TIME + RUSH, 1.5);
+  }
+});
+</script></body></html>
