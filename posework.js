@@ -30,9 +30,9 @@ async function load(numPoses, img) {
   return `${best.name} ${best.ms.toFixed(0)}ms`;
 }
 
-onmessage = async ({ data: { load: n, img }, ports: [port] }) => {
+onmessage = async ({ data: { load: n, people, img }, ports: [port] }) => {
   try {
-    port.postMessage({ r: n ? await load(n, img) : detect(lm, img) });
+    port.postMessage({ r: n ? await load(n, img) : people ? await lm.setOptions({ numPoses: people }) : detect(lm, img) });
   } catch (e) { port.postMessage({ err: e.message || String(e) }); }
   finally { img?.close(); }
 };

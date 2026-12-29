@@ -40,6 +40,7 @@ body:has(iframe)>:not(iframe,.hand){display:none}
 .hand{position:fixed;z-index:10;pointer-events:none}.hand[hidden]{display:none!important}
 #mirror{left:max(2em,env(safe-area-inset-left));bottom:max(2em,env(safe-area-inset-bottom));width:34em;border-radius:2.4em;overflow:hidden;background:#06235c;border:.5em solid #fff;box-shadow:0 1em 2em #0a1c5a77}
 #mirror video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;transform:scaleX(-1)}
+#mirror i{position:absolute;border:3px solid #ff3d7f;border-radius:50%;box-shadow:0 0 0 2px #fff}#mirror i[hidden]{display:none}
 #mirror p{margin:0;padding:.35em .2em .45em;font-size:2.5em}
 #cursor{left:0;top:0;width:15em;height:15em;margin:-7.5em;border-radius:50%;display:grid;place-items:center;
   background:radial-gradient(#fff 56%,#0000 58%),conic-gradient(#ff3d7f calc(var(--p,0)*360deg),#0f2587aa 0);box-shadow:0 .8em 1.6em #0a1c5a88}
@@ -93,12 +94,12 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));widt
 <main>
 <section data-game="balloon"><div style="--f:url(img/ar/balloon-field.webp)"><i><u><img src="img/ar/r3d/blue.webp" alt="" style="width:60%;left:-12%;top:44%;rotate:-14deg"><img src="img/ar/r3d/gold.webp" alt="" style="width:56%;right:-6%;top:3%;rotate:12deg"><img src="img/ar/r3d/pink.webp" alt="" style="width:78%;left:24%;top:24%;rotate:6deg"></u></i><b>풍선 터뜨리기</b><span>휘둘러 팡! 45초</span><nav><button data-n="1">1인</button><button data-n="2">2인</button></nav></div></section>
 <section data-game="wallfit"><div style="--f:url(img/ar/wallfit-field.webp)"><i><u><img src="img/ar/brick.webp" alt="" style="width:56%;left:-10%;top:5%;rotate:-18deg"><img src="img/ar/brick.webp" alt="" style="width:52%;right:-10%;top:76%;rotate:16deg"><img src="img/ar/chicken.webp" alt="" style="width:96%;left:2%;top:17%"></u></i><b>리듬 벽 통과</b><span>웃긴 포즈! 1분</span><nav><button data-n="1">1인</button><button data-n="2">2인</button></nav></div></section>
-<section data-game="fruit"><div style="--f:url(img/ar/fruit-field.webp)"><i><u><img src="img/ar/apple.webp" alt="" style="width:46%;left:4%;top:20%;rotate:-14deg"><img src="img/ar/banana.webp" alt="" style="width:50%;right:2%;top:7%"><img src="img/ar/grapes.webp" alt="" style="width:46%;left:34%;top:37%"><img src="img/ar/basket.webp" alt="" style="width:100%;left:0;top:60%"></u></i><b>과일 받기</b><span>머리로 쏙! 40초</span><nav><button data-n="1">1인</button><button data-n="2">2인</button></nav></div></section>
+<section data-game="fruit"><div style="--f:url(img/ar/fruit-field.webp)"><i><u><img src="img/ar/apple.webp" alt="" style="width:46%;left:4%;top:20%;rotate:-14deg"><img src="img/ar/banana.webp" alt="" style="width:50%;right:2%;top:7%"><img src="img/ar/grapes.webp" alt="" style="width:46%;left:34%;top:37%"><img src="img/ar/basket.webp" alt="" style="width:100%;left:0;top:60%"></u></i><b>과일 분수</b><span>얼굴로 냠! 40초</span><nav><button data-n="1">1인</button><button data-n="2">2인</button></nav></div></section>
 </main>
 <p><span>폰을 세워 두고 2~3걸음 물러나세요 · 영상은 기기 밖으로 나가지 않아요</span></p>
 <div id="inst" role="dialog" aria-live="polite"><img src="icons/icon-192.png" alt=""><div class="tx"><b id="instT">앱으로 설치하기</b><p id="instP"></p></div><div class="bt"><button class="ok" id="instOk">설치</button><button class="no" id="instNo">나중에</button><button class="no" id="instHave">이미 설치했어요</button></div></div>
 <button id="handBtn">손으로 조작</button>
-<div id="mirror" class="hand" hidden><video id="cam" playsinline muted></video><p role="status"></p></div>
+<div id="mirror" class="hand" hidden><video id="cam" playsinline muted></video><i hidden></i><p role="status"></p></div>
 <div id="cursor" class="hand" hidden><img src="img/ar/hand.webp" alt=""></div>
 <script src="handpick.js"></script>
 <script>

@@ -61,6 +61,7 @@ h1 canvas{display:block;width:100%}
 .signal{left:50%;transform:translateX(-50%);bottom:max(1.4vmin,env(safe-area-inset-bottom));font-size:clamp(12px,3.15vmin,19px);padding:.42em 1.25em .46em;border-radius:999px;background:linear-gradient(180deg,#1c56d4f0,#0c236ff0);border:.13em solid #ffe46bd8;box-shadow:0 .3em .7em #040b2680;color:#fff9d2}
 .signal.debug{height:2.15em;width:11.6em;padding:0 0 .05em 1.55em;border:0;border-radius:0;box-shadow:none;color:#fff;background:url(../img/ar/score.webp) center/100% 100% no-repeat}
 #next{position:absolute;right:1.8vmin;top:14vmin;width:clamp(64px,21vmin,156px);text-align:center}
+#hud:has(.badge.b:not([hidden])) #next{right:auto;left:50%;transform:translateX(-50%);top:20vmin;width:clamp(56px,15vmin,120px)}
 #next canvas{display:block;width:100%}
 #next b{font-size:clamp(12px,3.6vmin,24px);display:block;margin-top:.23em}
 .edge{position:absolute;bottom:-6vmin;left:-6vmin;width:15vmin;transform:rotate(20deg)}
@@ -86,7 +87,7 @@ h1 canvas{display:block;width:100%}
 .actions span{font-size:6.65em}
 .actions button span{-webkit-text-stroke-color:#9e370b;text-shadow:0 .1em #9e370b}
 .tease{position:absolute;width:auto!important;height:50em;right:-38em;bottom:-3em;pointer-events:none;animation:sky 1.1s ease-in-out infinite alternate}.tease[hidden]{display:none}
-#progress{position:absolute;left:50%;transform:translateX(-50%);bottom:max(9vmin,40px);font-size:clamp(14px,4.2vmin,28px);background:url(../img/ar/score.webp) center/100% 100% no-repeat;box-sizing:border-box;padding:.44em .9em .54em 2.1em}
+#progress{position:absolute;left:1.8vmin;top:15vmin;font-size:clamp(14px,4.2vmin,28px);background:url(../img/ar/score.webp) center/100% 100% no-repeat;box-sizing:border-box;padding:.44em .9em .54em 2.1em}
 #hud:not(.started) #progress{display:none}
 @media(max-aspect-ratio:6/5){
  .finish{width:99em;font-size:1em;gap:4em}
@@ -621,7 +622,7 @@ export const stage = {
     menu.querySelector(".tally strong").textContent = text.points;
     menu.querySelector(".tally").classList.toggle("long", text.points.length > 7);
     const best = Math.max(...text.points.match(/[0-9]+/g).map(Number));
-    const target = { wallfit: 40, balloon: 30, fruit: 20 }[scene];
+    const target = { wallfit: 60, balloon: 30, fruit: 30 }[scene];
     const stars = best >= target ? 3 : best >= target / 2 ? 2 : 1;
     const rank = menu.querySelector(".rank");
     rank.setAttribute("aria-label", "별 3개 중 " + stars + "개");

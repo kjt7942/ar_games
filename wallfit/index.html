@@ -4,19 +4,25 @@
 <script type="module">
 import { run, soundtrack, label, versus, reduced } from "../motionkit.js";
 import { picture, sheet, lettering, scoreboard, fx } from "../motionart.js";
-// 자세: [화면 왼팔 위/아래, 오른팔 위/아래, 왼다리, 오른다리, 몸 기울기] 각도(0=아래, 90=바깥 수평, 180=위)
+// 자세: [화면 왼팔 위/아래, 오른팔 위/아래, 왼다리 허벅지/종아리, 오른다리 허벅지/종아리] 각도(0=아래, 90=바깥 수평, 180=위, 음수=안쪽)
 const POSES = [
-  ["꼬꼬 번쩍", 88, 170, 88, 170, 8, 8, 0], ["꼬꼬 털썩", 88, 4, 88, 4, 8, 8, 0],
-  ["집게 찰칵", 70, 165, 125, 55, 12, 8, -10], ["집게 철컥", 125, 55, 70, 165, 8, 12, 10],
-  ["문어 꼬물", 115, 12, 60, 110, 6, 10, 12], ["문어 꾸물", 60, 110, 115, 12, 10, 6, -12],
-  ["만두 만세", 145, 155, 145, 155, 8, 8, 0], ["만두 납작", 39, 39, 39, 39, 8, 8, 0],
-  ["오리 휘청", 145, 155, 60, 25, 9, 8, -11], ["오리 뒤뚱", 60, 25, 145, 155, 8, 9, 11],
+  ["별 점프", 128, 132, 128, 132, 32, 32, 32, 32], ["스모 쿵", 88, 172, 88, 172, 66, 2, 66, 2],
+  ["디스코 찌르기", 52, -62, 142, 142, 10, 4, 34, 34], ["반대로 찌르기", 142, 142, 52, -62, 34, 34, 10, 4],
+  ["왼쪽 런지", 90, 90, 90, 90, 64, 4, 48, 48], ["오른쪽 런지", 90, 90, 90, 90, 48, 48, 64, 4],
+  ["번쩍 무릎", 150, 165, 150, 165, 72, -28, 2, 2], ["만세 스쿼트", 150, 165, 150, 165, 60, 0, 60, 0],
 ];
-const sequence = [0, 1, 6, 7, 8, 9, 2, 3, 4, 5, 2, 3, 4, 5, 0, 1, 0, 1];
-const lengths = sequence.map((_, i) => i < 10 ? 8 : i < 14 ? 6 : 4);
+// [자세, 박자]: 배우기 → 48박 드롭(4박씩, 이어서 2박마다 번갈아) → 쉬며 새 동작 → 96박 드롭
+const PLAN = [
+  ...[0, 1, 2, 3].map(i => [i, 8]), [4, 8], [5, 8],
+  ...[0, 1, 2, 3].map(i => [i, 4]), ...[0, 1, 0, 1, 2, 3, 2, 3].map(i => [i, 2]),
+  [6, 8], [7, 8],
+  ...[4, 5, 6, 7].map(i => [i, 4]), ...[0, 1, 0, 1, 2, 3, 2, 3].map(i => [i, 2]),
+];
+const sequence = PLAN.map(p => p[0]), lengths = PLAN.map(p => p[1]);
 const WALLS = sequence.length, beat = 60 / 132;
-const LIMBS = [[11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28]];
+const LIMBS = [[11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28]];   // 짝수 번째가 허벅지, 홀수 번째가 종아리
 let n, score, count, wall, deck, body, waitFrom, near, audio, origin, music, pending, result, combo, wallCv = document.createElement("canvas"), glowCv = document.createElement("canvas");
+const WAVES = ["#ff3d9a", "#ff9a24", "#ffe03a", "#6dff8a", "#28e0ff", "#9a6bff"], INK = ["#28e0ff", "#ff5fb0", "#ffd93b", "#7dff6a"];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 // 참가자의 실제 몸 크기를 재서 아이·어른 모두 자기 몸에 맞는 구멍이 나오게 한다
@@ -24,48 +30,55 @@ function measure(p, old) {
   const hip = mid(p[23], p[24]), neck = mid(p[11], p[12]), torso = dist(hip, neck);
   // 팔다리는 카메라 쪽으로 뻗으면 짧게 보이므로 몸통 비율을 최솟값으로 쓴다
   const seg = (a, b, c, d, k) => Math.min(Math.max(dist(p[a], p[b]), dist(p[c], p[d]), torso * k), torso * k * 1.35);
-  const b = { torso, sh: Math.max(dist(p[11], p[12]), torso * .5), hw: Math.max(dist(p[23], p[24]), torso * .3), ua: seg(11, 13, 12, 14, .52), fa: seg(13, 15, 14, 16, .48), th: seg(23, 25, 24, 26, .75), shin: seg(25, 27, 26, 28, .72), hip,
+  const b = { torso, sh: Math.max(dist(p[11], p[12]), torso * .5), hw: Math.max(dist(p[23], p[24]), torso * .3), ua: seg(11, 13, 12, 14, .52), fa: seg(13, 15, 14, 16, .48), th: seg(23, 25, 24, 26, .75), shin: seg(25, 27, 26, 28, .72), hip, base: hip.y,
     knees: p[25].v > .5 && p[26].v > .5, feet: p[27].v > .5 && p[28].v > .5 };
-  if (old) for (const k of ["torso", "sh", "hw", "ua", "fa", "th", "shin"]) b[k] = old[k] * .5 + b[k] * .5;
+  if (old) for (const k of ["torso", "sh", "hw", "ua", "fa", "th", "shin"]) b[k] = old[k] * .94 + b[k] * .06;
+  // base = 편하게 섰을 때의 엉덩이 높이. 앉거나 다리를 벌린 동안에는 기준을 내리지 않고, 다리를 편 순간에만 다시 맞춘다
+  if (old) {
+    const upright = b.feet && Math.max(p[27].y, p[28].y) - hip.y > (b.th + b.shin) * .93;
+    b.base = old.base + (hip.y - old.base) * (hip.y < old.base ? .1 : upright ? .04 : .0005);
+  }
   return b;
 }
 function target(b, pose, cx) {
-  const [, a1, a2, a3, a4, l1, l2, lean] = pose, R = Math.PI / 180, q = {};
+  const [, a1, a2, a3, a4, l1, l2, r1, r2] = pose, R = Math.PI / 180, q = {};
   const go = (o, deg, len, side) => ({ x: o.x + side * Math.sin(deg * R) * len, y: o.y + Math.cos(deg * R) * len });
-  const hip = { x: cx, y: b.hip.y }, L = lean * R, up = { x: Math.sin(L), y: -Math.cos(L) }, rt = { x: Math.cos(L), y: Math.sin(L) };
-  const at = (u, r) => ({ x: hip.x + up.x * u + rt.x * r, y: hip.y + up.y * u + rt.y * r });
-  q[11] = at(b.torso, -b.sh / 2); q[12] = at(b.torso, b.sh / 2); q[0] = at(b.torso * 1.42, 0);
-  q[23] = { x: cx - b.hw / 2, y: hip.y }; q[24] = { x: cx + b.hw / 2, y: hip.y };
+  // 다리를 굽히거나 벌리면 발이 바닥에 남도록 엉덩이가 내려간다
+  const down = (t, s) => Math.cos(t * R) * b.th + Math.cos(s * R) * b.shin, y = b.base + b.th + b.shin - Math.max(down(l1, l2), down(r1, r2));
+  q[11] = { x: cx - b.sh / 2, y: y - b.torso }; q[12] = { x: cx + b.sh / 2, y: y - b.torso }; q[0] = { x: cx, y: y - b.torso * 1.42 };
+  q[23] = { x: cx - b.hw / 2, y }; q[24] = { x: cx + b.hw / 2, y };
   q[13] = go(q[11], a1, b.ua, -1); q[15] = go(q[13], a2, b.fa, -1); q[14] = go(q[12], a3, b.ua, 1); q[16] = go(q[14], a4, b.fa, 1);
-  q[25] = go(q[23], l1, b.th, -1); q[27] = go(q[25], l1, b.shin, -1); q[26] = go(q[24], l2, b.th, 1); q[28] = go(q[26], l2, b.shin, 1);
+  q[25] = go(q[23], l1, b.th, -1); q[27] = go(q[25], l2, b.shin, -1); q[26] = go(q[24], r1, b.th, 1); q[28] = go(q[26], r2, b.shin, 1);
   return q;
 }
 // 머리·손이 화면 위로 나가면 몸 크기를 살짝 줄여(최대 18%) 구멍 전체가 보이게 한다. 판정 여유 안이라 같은 자세로 통과된다
 function inside(b, pose, cx, H) {
-  const q = target(b, pose, cx), room = b.hip.y - H * .045;
-  const need = Math.max(...[0, 13, 14, 15, 16].map(k => b.hip.y - q[k].y + b.torso * (k ? .26 : .43)));
+  const q = target(b, pose, cx), hy = q[23].y, room = hy - H * .045;
+  const need = Math.max(...[0, 13, 14, 15, 16].map(k => hy - q[k].y + b.torso * (k ? .2 : .36)));
   const k = Math.max(.82, Math.min(1, room / need));
   if (k === 1) return q;
-  for (const i in q) q[i] = { x: cx + (q[i].x - cx) * k, y: b.hip.y + (q[i].y - b.hip.y) * k };
+  for (const i in q) q[i] = { x: cx + (q[i].x - cx) * k, y: hy + (q[i].y - hy) * k };
   return q;
 }
 // 카메라에 안 잡히는 다리는 채점하지 않으므로, 그림도 화면 아래에서 둥글게 마무리한다
 function drawn(q, b, H) {
-  const d = { ...q };
+  const d = { ...q }, limit = H * .95 - b.torso * .2;
   for (const [h, k, f] of [[23, 25, 27], [24, 26, 28]]) {
-    const t = Math.min(1, Math.max(.05, (H * .95 - b.torso * .29 - q[h].y) / (q[f].y - q[h].y)));
-    if (t < 1) for (const [i, u] of [[k, t / 2], [f, t]]) d[i] = { x: q[h].x + (q[f].x - q[h].x) * u, y: q[h].y + (q[f].y - q[h].y) * u };
+    if (q[f].y <= limit) continue;
+    const from = q[k].y < limit ? k : h, to = from === k ? f : k, t = Math.max(.05, (limit - q[from].y) / (q[to].y - q[from].y));
+    d[f] = { x: q[from].x + (q[to].x - q[from].x) * t, y: q[from].y + (q[to].y - q[from].y) * t };
+    if (from === h) d[k] = mid(q[h], d[f]);
   }
   return d;
 }
 function shape(g, q, b, extra = 0) {
   const line = (pts, w) => { g.lineWidth = w + extra; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke(); };
   g.lineCap = g.lineJoin = "round"; const T = b.torso;
-  line([q[11], q[13], q[15]], T * .46); line([q[12], q[14], q[16]], T * .46);
-  line([q[23], q[25], q[27]], T * .52); line([q[24], q[26], q[28]], T * .52);
-  line([q[11], q[12], q[24], q[23], q[11], q[24]], T * .5);
-  line([mid(q[11], q[12]), q[0]], T * .4);
-  g.beginPath(); g.arc(q[0].x, q[0].y, T * .4 + extra / 2, 0, 7); g.fill();
+  line([q[11], q[13], q[15]], T * .32); line([q[12], q[14], q[16]], T * .32);
+  line([q[23], q[25], q[27]], T * .37); line([q[24], q[26], q[28]], T * .37);
+  line([q[11], q[12], q[24], q[23], q[11], q[24]], T * .42); g.fill();
+  line([mid(q[11], q[12]), q[0]], T * .28);
+  g.beginPath(); g.arc(q[0].x, q[0].y, T * .31 + extra / 2, 0, 7); g.fill();
 }
 function segDist(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
@@ -73,7 +86,7 @@ function segDist(p, a, b) {
 }
 // 팔·다리가 같은 팔·다리 구멍 안에 얼마나 들어왔는지 0~1
 function fit(p, q, b) {
-  const arm = [0, 0]; let rest = 0, rn = 0;
+  const arm = [0, 0], leg = [0, 0], shown = [0, 0]; let rest = 0, rn = 0;
   LIMBS.forEach(([i, j], k) => {
     if (k > 3 && !(k % 2 ? b.feet : b.knees)) return;      // 화면에 안 잡히는 다리는 채점 제외
     // 팔꿈치만 맞고 손이 반대로 향하면 가까운 선분으로 잘못 통과할 수 있다.
@@ -84,12 +97,13 @@ function fit(p, q, b) {
     for (const t of [.35, .7, 1]) {
       const pt = { x: p[i].x + (p[j].x - p[i].x) * t, y: p[i].y + (p[j].y - p[i].y) * t };
       const ok = segDist(pt, q[i], q[j]) < b.torso * (k > 3 ? .33 : .3) ? 1 : 0;
-      if (k < 4) arm[k >> 1] += ok / 6; else { rest += ok; rn++; }
+      if (k < 4) arm[k >> 1] += ok / 6; else { leg[k > 5 ? 1 : 0] += ok; shown[k > 5 ? 1 : 0]++; }
     }
   });
   for (const [pt, to] of [[p[0], q[0]], [mid(p[11], p[12]), mid(q[11], q[12])], [mid(p[23], p[24]), mid(q[23], q[24])]]) { rest += dist(pt, to) < b.torso * .42 ? 1 : 0; rn++; }
-  const accuracy = Math.min(...arm) * .7 + rest / rn * .3;
-  if (Math.min(...arm) >= .66) return Math.max(.8, accuracy);
+  // 다리가 보이면 다리도 맞아야 +2. 팔만 맞거나 한 팔만 맞으면 +1
+  const arms = Math.min(...arm), legs = shown[0] ? Math.min(leg[0] / shown[0], leg[1] / shown[1]) : 1;
+  if (arms >= .66 && legs >= .5) return Math.max(.8, arms * .5 + legs * .3 + rest / rn * .2);
   return Math.max(...arm) >= .66 ? .5 : 0;
 }
 const faces = ["chicken", "crab", "octopus", "bun", "duck"].map(picture);
@@ -115,7 +129,7 @@ function preview(pose, kind) {
   const g = box.querySelector("canvas").getContext("2d"), x = 96, y = 96, size = 192;
   g.clearRect(0, 0, size, size);
   panel(g, x, y, size);
-  const u = size * .204, b = { torso: u, sh: .65*u, hw: .4*u, ua: .55*u, fa: .5*u, th: .75*u, shin: .72*u, hip: { y: y + u * .13 } };
+  const u = size * .204, b = { torso: u, sh: .65*u, hw: .4*u, ua: .55*u, fa: .5*u, th: .75*u, shin: .72*u, base: y + u * .13 };
   const q = target(b, pose, x);
   for (const [a, z] of LIMBS) {
     const p = mid(q[a], q[z]);
@@ -129,8 +143,6 @@ function preview(pose, kind) {
 }
 function mascot(g, h, kind, player) {
   const { q, b } = h, size = b.torso;
-  const marker = Math.min(size * .205, Math.min(g.canvas.width, g.canvas.height) * .052);
-  for (const k of [15, 16]) star(g, q[k].x, q[k].y, marker);
   if (!player || h.live < .8) return;
   const center = player[0].v > .5 ? player[0] : q[0];
   g.save(); g.translate(center.x, center.y);
@@ -148,7 +160,7 @@ const beams = ["255,70,190", "70,215,255", "255,205,60", "150,95,255"].map(rgb =
   return cv;
 });
 function lights(g, W, H, pos) {
-  const quiet = reduced.matches, kick = quiet ? .3 : Math.max(0, 1 - (pos - Math.floor(pos)) * 1.7) ** 2, hot = pos >= 48 ? 1.35 : 1;
+  const quiet = reduced.matches, kick = quiet ? .3 : Math.max(0, 1 - (pos - Math.floor(pos)) * 1.7) ** 2, hot = pos >= 48 && pos < 80 || pos >= 96 ? 1.35 : 1;
   g.save(); g.globalCompositeOperation = "lighter";
   beams.forEach((cv, i) => {
     const side = i % 2 ? 1 : -1, sway = quiet ? 0 : Math.sin((pos / 4 + i * .25) * Math.PI) * .22;
@@ -177,10 +189,45 @@ function border(g, W, H, pos, age) {
   const shake = !quiet && !passed && age < .3 ? Math.sin(age * 83) * .018 * W * (1 - age / .3) : 0;
   art.wall(g, W / 2 + shake, H / 2, W * scale, H * scale);
 }
+// 박자 울림: 가이드 둘레를 감싸는 두꺼운 띠를 벽마다 한 번만(절반 해상도) 그려 두고, 박자에 맞춰 안쪽부터 차례로 켠다
+function ripples({ d, b }, W, H) {
+  const xs = Object.values(d).map(p => p.x), ys = Object.values(d).map(p => p.y), pad = b.torso * 1.5, x = Math.min(...xs) - pad, y = Math.max(0, Math.min(...ys) - pad), w = Math.max(...xs) + pad - x, h = Math.min(H, Math.max(...ys) + pad) - y;
+  return WAVES.map((ink, k) => {
+    const cv = document.createElement("canvas"), g = cv.getContext("2d"), inner = b.torso * (.2 + k * .32);
+    cv.width = w / 2; cv.height = h / 2; g.scale(.5, .5); g.translate(-x, -y);
+    g.strokeStyle = g.fillStyle = ink; shape(g, d, b, inner + b.torso * .22);
+    g.globalCompositeOperation = "destination-out"; shape(g, d, b, inner);
+    return { cv, x, y, w, h };
+  });
+}
+function pulse(g, h, pos) {
+  const quiet = reduced.matches, hot = pos >= 48 && pos < 80 || pos >= 96, beatAt = pos - Math.floor(pos);
+  const lit = (ph, k) => { const u = ph * 8.5 - k; return u < 0 ? 0 : Math.exp(-u * .32) * Math.min(1, u * 3 + .4); };
+  h.waves.forEach((r, k) => {
+    const a = quiet ? .28 : lit(beatAt, k) + (hot ? lit((beatAt + .5) % 1, k) * .5 : 0);
+    g.globalAlpha = Math.min(1, a) * (1 - k * .08) * (hot ? 1 : .85);
+    if (g.globalAlpha > .02) g.drawImage(r.cv, r.x, r.y, r.w, r.h);
+  });
+  g.globalAlpha = 1;
+}
+// 바닥으로 번지는 원과 양옆 이퀄라이저
+function stageFloor(g, W, H, pos, holes) {
+  const quiet = reduced.matches, ph = quiet ? .3 : pos - Math.floor(pos), kick = quiet ? .3 : Math.max(0, 1 - ph * 2.2) ** 2, U = Math.min(W, H), lane = W / holes.length;
+  holes.forEach((h, i) => { for (let k = 0; k < 3; k++) {
+    const u = (ph + k) / 3; g.globalAlpha = (1 - u) * .85; g.lineWidth = U * (.014 * (1 - u) + .003); g.strokeStyle = WAVES[k * 2];
+    g.beginPath(); g.ellipse((h.q[23].x + h.q[24].x) / 2, Math.min(H * .93, h.q[27].y > h.q[28].y ? h.q[27].y : h.q[28].y), lane * (.05 + u * .3), U * (.02 + u * .08), 0, 0, 7); g.stroke();
+  } });
+  g.globalAlpha = .9;
+  if (holes.length === 1) for (const s of [0, 1]) for (let k = 0; k < 7; k++) {
+    const h = U * (.03 + .1 * Math.abs(Math.sin(k * 1.9 + (quiet ? 0 : Math.floor(pos * 4) * 2.3)))) * (.4 + .8 * kick);
+    g.fillStyle = `hsl(${190 + k * 22} 100% 62%)`; g.fillRect(s ? W - U * .36 - k * U * .028 : U * .34 + k * U * .028, H * .87 - h, U * .019, h);
+  }
+  g.globalAlpha = 1;
+}
 function build(W, H, start) {
   const pose = deck[count], lane = W / n;
   document.querySelector("#progress").textContent = (count + 1) + " / " + WALLS;
-  const shift = (Math.random() - .5) * (n === 1 ? .3 : .12) * lane;
+  const shift = (Math.random() - .5) * (n === 1 ? .1 : .06) * lane;
   const holes = body.map((b, i) => {
     const m = Math.min(lane / 2, b.torso * 1.75), home = (i + .5) * lane;
     const q = inside(b, pose, Math.max(i * lane + m, Math.min((i + 1) * lane - m, home + shift)), H);
@@ -188,11 +235,20 @@ function build(W, H, start) {
   });
   wallCv.width = W; wallCv.height = H;
   const g = wallCv.getContext("2d");
-  for (const [ink, width] of [["#172039", .083], ["#fff", .055]]) {
+  // 가는 테두리 + 팔다리마다 다른 색의 뼈대 + 손발 끝의 큰 점
+  for (const [ink, width] of [["#0d1440", .1], ["#fff", .06]]) {
     g.strokeStyle = g.fillStyle = ink;
     holes.forEach(h => shape(g, h.d, h.b, h.b.torso * width));
   }
-  g.globalCompositeOperation = "destination-out"; holes.forEach(h => shape(g, h.d, h.b));
+  g.globalCompositeOperation = "destination-out"; g.strokeStyle = g.fillStyle = "#000"; holes.forEach(h => shape(g, h.d, h.b));
+  g.globalCompositeOperation = "source-over";
+  for (const { d, b } of holes) [[11, 13, 15], [12, 14, 16], [23, 25, 27], [24, 26, 28]].forEach((ids, k) => {
+    const dot = (p, r, ink) => { g.fillStyle = ink; g.beginPath(); g.arc(p.x, p.y, b.torso * r, 0, 7); g.fill(); };
+    for (const [w, ink] of [[.1, "#0d1440"], [.055, INK[k]]]) { g.lineWidth = b.torso * w; g.strokeStyle = ink; g.beginPath(); ids.forEach((p, i) => i ? g.lineTo(d[p].x, d[p].y) : g.moveTo(d[p].x, d[p].y)); g.stroke(); }
+    dot(d[ids[1]], .085, "#0d1440"); dot(d[ids[1]], .06, INK[k]);
+    dot(d[ids[2]], .135, "#0d1440"); dot(d[ids[2]], .11, "#fff"); dot(d[ids[2]], .06, INK[k]);
+  });
+  holes.forEach(h => h.waves = ripples(h, W, H));
   // 자세가 맞을수록 차오르는 빛 테두리. 매 프레임 다시 그리지 않도록 벽마다 한 번만 만든다
   glowCv.width = W; glowCv.height = H;
   const l = glowCv.getContext("2d");
@@ -206,12 +262,11 @@ function build(W, H, start) {
 run({
   scene: "wallfit", title: "리듬 벽통과",
   help: "<b>마지막 박자</b>에 자세를 맞춰요!",
-  tips: [["chicken","한 팔 +1"],["crab","양팔 +2"],["star","완벽 +3"]],
+  tips: [["chicken","팔만 +1"],["crab","다리까지 +2"],["star","완벽 +3"]],
   start(p, now, W, H, ac) {
     preview(null);
     n = p; audio = ac; score = Array(n).fill(0); combo = Array(n).fill(0);
     count = waitFrom = near = 0; wall = pending = result = null; body = Array(n).fill(null);
-    // 도입은 세 쌍, 드롭에서는 같은 동작을 한 번 더 왕복한다.
     deck = sequence.map(i => POSES[i]);
   },
   stop() { music?.stop(); music = null; },
@@ -222,18 +277,34 @@ run({
     if (n === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
     if (!music) {
       // 손을 들면 화면 밖으로 나갈 만큼 가까우면 물러나게 하고, 방이 좁을 수 있으니 6초 뒤에는 그냥 시작한다
-      const all = seen.every(Boolean), close = seen.map((p, i) => p && body[i].hip.y < body[i].torso * 1.95);
+      const all = seen.every(Boolean), close = seen.map((p, i) => p && (body[i].hip.y < body[i].torso * 1.95 || !body[i].feet));
       if (all) near ||= now;
       if (!all || (close.some(Boolean) && now - near < 6000)) waitFrom = 0;
       else waitFrom ||= audio.currentTime;
       if (!waitFrom || audio.currentTime - waitFrom < .6) {
-        seen.forEach((p, i) => label(g, close[i] ? "한 걸음만 더 뒤로!" : p ? "몸 크기 측정 중" : "엉덩이까지 보여주세요", (i + .5) * lane, H / 2, Math.min(U * .07, lane * .075)));
+        seen.forEach((p, i) => label(g, close[i] ? "발까지 보이게 한 걸음 뒤로!" : p ? "몸 크기 측정 중" : "엉덩이까지 보여주세요", (i + .5) * lane, H / 2, Math.min(U * .07, lane * .075)));
         return;
       }
       build(W, H, 0); origin = audio.currentTime + .12; music = soundtrack(audio, "wall", origin, beat, lengths.reduce((a, b) => a + b));
     }
     const pos = (audio.currentTime - origin) / beat;
+    const grade = w => {
+      result = { at: pos, holes: w.holes, grades: w.holes.map((h, i) => {
+        const s = h.best >= .95 ? 3 : h.best >= .8 ? 2 : h.best >= .5 ? 1 : 0;
+        score[i] += s; combo[i] = s ? combo[i] + 1 : 0;
+        return [s, Math.round(h.best * 100)];
+      }) };
+      result.grades.forEach(([s], i) => {
+        if (!s) return;
+        const { q, b } = w.holes[i], color = ["", "orange", "cyan", "gold"][s];
+        fx.hit({ x: (q[11].x + q[24].x) / 2, y: (q[11].y + q[24].y) / 2, W, H, r: b.torso * (s === 3 ? .36 : .28), color, big: s === 3, now });
+        fx.score({ x: i ? W * .86 : W * .14, y: H * .55, W, H, R: U * .07, d: s, text: "+" + s, player: i, color, now });
+      });
+      music.react(result.grades.some(([s]) => s));
+      pending = null;
+    };
     while (wall && pos >= wall.due) {
+      if (pending) grade(pending);
       pending = wall; count++;
       if (count < WALLS) build(W, H, wall.due); else wall = null;
     }
@@ -245,35 +316,26 @@ run({
         h.live = seen[i] && lag < 550 ? fit(seen[i], h.q, h.b) : 0;
         if (Math.abs(delta) <= .35) h.best = Math.max(h.best, h.live);
       });
-      if (w === pending && (delta >= .35 || (pos - w.due) * beat > .92)) {
-        result = { at: pos, holes: w.holes, grades: w.holes.map((h, i) => {
-          const s = h.best >= .95 ? 3 : h.best >= .8 ? 2 : h.best >= .5 ? 1 : 0;
-          score[i] += s; combo[i] = s ? combo[i] + 1 : 0;
-          return [s, Math.round(h.best * 100)];
-        }) };
-        result.grades.forEach(([s], i) => {
-          if (!s) return;
-          const { q, b } = w.holes[i], color = ["", "orange", "cyan", "gold"][s];
-          fx.hit({ x: (q[11].x + q[24].x) / 2, y: (q[11].y + q[24].y) / 2, W, H, r: b.torso * (s === 3 ? .36 : .28), color, big: s === 3, now });
-          fx.score({ x: i ? W * .86 : W * .14, y: H * .55, W, H, R: U * .07, d: s, text: "+" + s, player: i, color, now });
-        });
-        music.react(result.grades.some(([s]) => s));
-        pending = null;
-      }
+      if (w === pending && (delta >= .35 || (pos - w.due) * beat > .92)) grade(w);
     }
     const age = result ? (pos - result.at) * beat : Infinity;
     lights(g, W, H, pos);
     border(g, W, H, pos, age);
     if (wall) {
-      g.drawImage(wallCv, 0, 0);
-      wall.holes.forEach((h, i) => {
-        if (h.live < .3) return;
-        g.globalAlpha = h.live; g.drawImage(glowCv, i * lane, 0, lane, H, i * lane, 0, lane, H); g.globalAlpha = 1;
+      stageFloor(g, W, H, pos, wall.holes);
+      const thump = reduced.matches ? 0 : Math.max(0, 1 - (pos - Math.floor(pos)) * 2.2) ** 2;
+      wall.holes.forEach((h, i) => {   // 박자마다 바닥을 딛고 눌렸다 튀는 둠칫
+        const x = (h.q[23].x + h.q[24].x) / 2, y = Math.max(h.q[27].y, h.q[28].y);
+        g.save(); g.beginPath(); g.rect(i * lane, 0, lane, H); g.clip();
+        g.translate(x, y); g.scale(1 + .03 * thump, 1 - .035 * thump); g.translate(-x, -y);
+        pulse(g, h, pos);
+        if (h.live >= .3) { g.globalAlpha = h.live; g.drawImage(glowCv, i * lane, 0, lane, H, i * lane, 0, lane, H); g.globalAlpha = 1; }
+        g.drawImage(wallCv, i * lane, 0, lane, H, i * lane, 0, lane, H); g.restore();
       });
       preview(deck[count + 1], sequence[count + 1] >> 1);
       wall.holes.forEach((h, i) => mascot(g, h, wall.kind, seen[i]));
       const left = Math.ceil(wall.due - Math.max(0, pos));
-      const y = H - U * .243;
+      const y = U * .15;
       for (let i = 0; i < wall.beats; i++) {
         const active = i === wall.beats - left;
         const size = U * (.049 + (active ? .018 + (reduced.matches ? 0 : .02 * (wall.due - pos - left + 1)) : 0));
@@ -283,7 +345,7 @@ run({
       g.globalAlpha = 1;
     }
     scoreboard(score, wall?.name ?? "완주!", false);
-    drop(g, W / 2, H - U * .357, U * .105, (pos - 48) * beat, .86);
+    drop(g, W / 2, H - U * .357, U * .15, (pos - (pos < 90 ? 48 : 96)) * beat, .86);
     if (age < beat * 2.2) result.grades.forEach(([s, pct], i) => {
       const size = Math.min(U * .081, lane * .098), inset = size * 1.94;
       const x = i ? W - inset : inset;
@@ -296,7 +358,9 @@ run({
         rival(g, 0, 0, 0, h); g.restore();
       }
       moods[s ? 2 : 0](g, x, y - size * 1.72, 0, size * 1.65);
-      grades[s](g, (i + .5) * lane, H * .46, Math.min(U * .27, lane * .27), age, .8);
+      // 빠른 구간에서는 다음 동작을 가리지 않게 옆(2인은 아래)에 작게 띄운다
+      const fast = wall?.beats < 8;
+      grades[s](g, fast && n === 1 ? W * .22 : (i + .5) * lane, H * (!fast ? .46 : n === 1 ? .42 : .85), Math.min(U, lane) * (!fast ? .27 : n === 1 ? .17 : .14), age, .8);
       label(g, (s ? "+" + s + "점  " : "") + pct + "%", x, y + size * 1.18, size * .56, s ? "#89ffbf" : "#ffb5a0");
       if (combo[i] > 1) {
         const cy = y + (n === 1 ? -3.05 : 2.3) * size;   // 2인은 큰 글자와 겹치지 않게 아래로

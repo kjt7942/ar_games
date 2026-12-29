@@ -40,16 +40,16 @@ export function run(game) {
   const root = parent.document, players = new URLSearchParams(location.search).get("n") === "2" ? 2 : 1;
   const $ = s => document.querySelector(s), c = $("canvas"), { motion } = parent, v = motion.video, g = c.getContext("2d");
   const menu = $("#menu"), msg = $("#msg"), quit = $("#quit");
-  let pending = false, busy = false, playing = false, people = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, tick = 0;
+  let pending = false, busy = false, playing = false, people = [], seats = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, tick = 0;
 
   async function detect(now, W, H) {
     pending = true;
     try {
-      const found = await motion.detect();
+      const found = await motion.detect(playing === true && players === 1 && seats[0]?.last > now - 500 && [W - seats[0].mx - seats[0].u * 3.2, W - seats[0].mx + seats[0].u * 3.2]);
       if (v.videoWidth !== W) return;
       people = track(found.map(p => p.map(q => ({ x: (1 - q.x) * W, y: q.y * H, v: q.visibility ?? 1 }))), W, H, (now - lastDet) / 1000);
       fps = fps * .9 + 100 / Math.max(now - lastDet, 1); lastDet = now;
-      seenAt = now;
+      seenAt = now; seat(W, now);
     } catch (e) { console.error("자세 인식 실패", e); }
     finally { pending = false; }
   }
@@ -75,7 +75,7 @@ export function run(game) {
   let backing;
   function stop(text) {
     backing?.stop(); backing = null; fx.clear();
-    game.stop?.();
+    game.stop?.(); motion.own(players === 1 && seats[0]);
     stage.show(false); playing = false; menu.style.display = "flex"; quit.style.display = "none";
     msg.textContent = typeof text === "string" ? text : "";
     if (typeof text !== "string") stage.finish(text, players, game.scene || game.track);
@@ -85,7 +85,7 @@ export function run(game) {
     if (busy) return; busy = true; menu.dataset.loading = ""; delete menu.dataset.result; msg.textContent = "준비 중…";
     try {
       ac = parent.gameAudio; ac.resume();
-      people = []; seenAt = 0; lastV = -1;
+      people = []; seats = []; seenAt = 0; lastV = -1;
       await setup();
       navigator.wakeLock?.request("screen").catch(() => {});
       stage.show(true); menu.style.display = "none"; quit.style.display = "block";
@@ -96,13 +96,26 @@ export function run(game) {
   }
   menu.querySelectorAll(".start").forEach(b => b.onclick = begin);
 
-  function slots(W) {
-    const size = p => Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
-    const big = [...people].sort((a, b) => size(b) - size(a));
-    if (players === 1) return [big[0] || null];
-    const left = p => (p[11].x + p[12].x) / 2 < W / 2;
-    return [big.find(left) || null, big.find(p => !left(p)) || null];
+  // 참가자 자리: 준비 화면에서는 가운데의 큰 사람(2인은 좌우 한 명씩)을 고르고, 게임 중에는 그 사람만 따라간다.
+  // 구경꾼이 움직여도 옮겨 가지 않는다. 1.2초 넘게 안 보일 때만 다시 고른다
+  function seat(W, now) {
+    const all = people.map(p => {
+      const mx = (p[11].x + p[12].x) / 2, my = (p[11].y + p[12].y) / 2, hip = p[23].v > .5 ? (p[23].y + p[24].y) / 2 - my : 0;
+      return { p, mx, my, u: Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), hip * .65) };
+    });
+    const old = seats, used = new Set(); seats = [];
+    for (let i = 0; i < players; i++) {
+      const mid = (i + .5) * W / players, rank = a => a.u * (1 - .8 * Math.abs(a.mx - mid) / W);
+      const o = old[i], free = all.filter(a => !used.has(a)), away = a => Math.hypot(a.mx - o.mx, a.my - o.my);
+      const best = free.filter(a => players === 1 || (a.mx < W / 2) === !i).sort((a, b) => rank(b) - rank(a))[0];
+      let a;
+      if (o && now - o.last < 1200) a = free.filter(a => away(a) < o.u * (1.2 + (now - o.last) / 700) && a.u > o.u * .55 && a.u < o.u * 1.8).sort((a, b) => away(a) - away(b))[0];
+      else a = best;
+      if (playing !== true && best && (!a || rank(best) > rank(a) * 1.25)) a = best;   // 시작 전에는 더 알맞은 사람으로 바꾼다
+      if (a) { used.add(a); seats[i] = { ...a, last: now }; } else seats[i] = o ? { ...o, p: null } : null;
+    }
   }
+  const slots = () => Array.from({ length: players }, (_, i) => seats[i]?.p || null);
   // 카메라 장면은 인식을 기다리지 않고 바로 그린다. 기다렸다 맞춰 그리면 점은 손에 붙지만 TV에서 조작이 늦게 느껴진다
   function show(now, W, H) {
     if (v.currentTime !== lastV && !pending) { lastV = v.currentTime; detect(now, W, H); }
@@ -112,13 +125,13 @@ export function run(game) {
     requestAnimationFrame(frame);
     if (!playing || busy || v.readyState < 2) return;
     const W = v.videoWidth, H = v.videoHeight, dt = Math.min((now - prev) / 1000, .05); prev = now;
-    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; people = []; seenAt = 0; lastV = -1; fx.badgeKey = ""; }
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; people = []; seats = []; seenAt = 0; lastV = -1; fx.badgeKey = ""; }
     const t0 = performance.now();
     show(now, W, H);
     let curSlots = null;
     if (playing === "ready") {
       if (root.fullscreenEnabled && !root.fullscreenElement) label(g, "화면을 누르면 전체 화면", W / 2, H * .88, Math.min(W, H) * .05, "#8cf");
-      const s = slots(W), U = Math.min(W, H), ok = s.every(p => p && p[11].v > .5 && p[12].v > .5);
+      const s = slots(), U = Math.min(W, H), ok = s.every(p => p && p[11].v > .5 && p[12].v > .5);
       if (players === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
       if (!ok) {
         ready = 0;
@@ -137,7 +150,7 @@ export function run(game) {
       }
     }
     if (playing === true) {
-      curSlots = slots(W);
+      curSlots = slots();
       fx.beginWorld(g, W, H, dt);
       const end = game.draw(g, W, H, curSlots, now, dt, performance.now() - (seenAt || now));
       if (end) { g.restore(); fx.clear(); beep([523, 659, 784, 1047], .14); stop(end); return; }
@@ -160,7 +173,7 @@ export function soundtrack(audio, track, origin, beat, total) {
   const bus = audio.createGain(), noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * .15), audio.sampleRate);
   const limiter = audio.createDynamicsCompressor();
   limiter.threshold.value = -12; limiter.ratio.value = 8; limiter.attack.value = .003;
-  bus.gain.value = wall ? .48 : .38; bus.connect(limiter).connect(audio.destination);
+  bus.gain.value = wall ? .44 : .38; bus.connect(limiter).connect(audio.destination);
   const data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   function play(t, type, hz, len, vol, end, attack = .004) {
@@ -177,53 +190,72 @@ export function soundtrack(audio, track, origin, beat, total) {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + len);
     g.connect(bus); src.start(t); src.stop(t + len);
   }
+  // 벽 통과 EDM(128박): 0 그루브 / 40 고조 / 48 드롭 / 80 쉬어 가기 / 88 고조 / 96 드롭. 킥마다 저음과 화음을 눌러(duck) 둠칫거리게 한다
+  const duck = audio.createGain(); duck.connect(bus);
+  function tone(t, type, hz, len, vol, { to = bus, det = 0, low = 0, end = 0, pan = 0 } = {}) {
+    const o = audio.createOscillator(), e = audio.createGain(); let n = o;
+    o.type = type; o.detune.value = det; o.frequency.setValueAtTime(hz, t); if (end) o.frequency.exponentialRampToValueAtTime(end, t + Math.min(len, .1));
+    if (low) { const f = audio.createBiquadFilter(); f.Q.value = 4; f.frequency.setValueAtTime(low, t); f.frequency.exponentialRampToValueAtTime(Math.max(120, low * .35), t + len); n = n.connect(f); }
+    if (pan) { const p = audio.createStereoPanner(); p.pan.value = pan; n = n.connect(p); }
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(vol, t + .004); e.gain.exponentialRampToValueAtTime(.0001, t + len);
+    n.connect(e).connect(to); o.start(t); o.stop(t + len + .02);
+  }
+  const CHORD = [[55, 0, 3, 7], [43.654, 0, 4, 7], [65.406, 0, 4, 7], [48.999, 0, 4, 7]], HOOK = [12, 12, 15, 12, 19, 17, 15, 12, 12, 12, 15, 19, 22, 19, 17, 15], RHYTHM = [1, 0, 1, 1, 1, 1, 0, 1];
+  function edm(j, t) {
+    const q = beat / 4, up = n => 2 ** (n / 12), [r, ...chord] = CHORD[(j >> 2) % 4];
+    if (j >= total) { tone(t, "sine", 90, 1, .9, { end: 40 }); chord.forEach(n => tone(t, "sawtooth", r * 4 * up(n), .9, .1, { low: 5000 })); return; }
+    const build = j >= 40 && j < 48 || j >= 88 && j < 96, rest = j >= 80 && j < 88, hot = j >= 48 && j < 80 || j >= 96, into = build ? j % 8 : 0;
+    if (!rest && !(build && into > 3)) {
+      tone(t, "sine", 190, .36, 1.1, { end: 44 }); play(t, null, 3000, .02, .25);
+      duck.gain.setValueAtTime(.18, t); duck.gain.linearRampToValueAtTime(1, t + beat * .62);
+    }
+    if (j % 2 && !build) { play(t, null, 1300, .17, .42); play(t + .012, null, 2200, .12, .28); tone(t, "triangle", 210, .12, .3, { end: 140 }); }
+    if (j >= 8) for (let k = 0; k < 4; k++) play(t + k * q, null, 8500, k === 2 ? .13 : .04, k === 2 ? .26 : .1 + .04 * (k % 2));
+    if (!build && !rest) {
+      for (const k of hot ? [1, 2, 3] : [2, 3]) {
+        const f = r * (k === 3 ? 2 : 1);
+        tone(t + k * q, "sine", f, .17, .85, { to: duck }); tone(t + k * q, "sawtooth", f * 2, .15, hot ? .34 : .2, { to: duck, low: hot ? 900 : 480 });
+      }
+      tone(t, "sine", r, .4, .35, { to: duck });
+    }
+    if (hot) {
+      const push = j % 4 === 3 ? q * 2 : 0;
+      for (const n of chord) for (const det of [-13, 0, 13]) tone(t + push, "sawtooth", r * 4 * up(n), beat * .92, .07, { to: duck, det, low: 5200, pan: det / 18 });
+      for (let k = 0; k < 4; k++) if (RHYTHM[(j * 4 + k) % 8]) {
+        const f = 220 * up(HOOK[(j * 4 + k) % 16]);
+        tone(t + k * q, "square", f, .13, .1, { to: duck, low: 4200 }); tone(t + k * q, "sawtooth", f * (j >= 96 ? 2 : 1), .16, .08, { to: duck, det: 8, low: 5200 });
+      }
+    } else if (j >= 16 || j >= 8 && j % 2) for (let k = 0; k < 4; k++) tone(t + k * q, "triangle", r * 8 * up(chord[(j + k) % 3]), .14, rest ? .2 : .12, { to: duck, low: 1500 + Math.min(j, 48) * 80 });
+    if (rest && j % 4 === 0) chord.forEach(n => tone(t, "sawtooth", r * 4 * up(n), beat * 3.8, .07, { low: 1800 }));
+    if (build) {
+      const n = into < 4 ? 2 : into < 6 ? 4 : 8;
+      for (let k = 0; k < n; k++) if (into < 7 || k < 4) play(t + k * beat / n, null, 900 + into * 180, .09, .16 + into * .03);
+      if (!into) { play(t, "sawtooth", 165, beat * 7.6, .1, 1320, beat * 7.4); }
+    }
+    if (j === 48 || j === 96) { noiseHit(t); tone(t, "sine", 90, 1.2, .8, { end: 32 }); }
+  }
+  const noiseHit = t => { for (let k = 0; k < 8; k++) play(t + k * .1, null, 2500, .16, .4 * (1 - k / 8)); };
   let step = 0;
   function schedule() {
     while (step <= total && origin + step * beat < audio.currentTime + .55) {
-      const j = step++, t = origin + j * beat, root = [55, 65.406, 49, 73.416][(j >> 2) % 4];
+      const j = step++, t = origin + j * beat;
       if (t < audio.currentTime) continue;
+      if (wall) { edm(j, t); continue; }
       play(t, "sine", 164, .32, .78, 46);
       play(t, null, 2100, .035, .24);
-      if (!wall) {
-        const base = (fruit ? [65.406, 82.41, 73.416, 98] : [55, 49, 65.406, 61.735])[(j >> 2) % 4];
-        const rush = (total - j) * beat <= 10;
-        const melody = fruit ? [8, 10, 12, 10, 16, 12, 9, 10] : [12, 8, 9, 16, 12, 18, 16, 9];
-        const note = base * melody[j % 8];
-        if (j % 2) play(t, null, 1200, .13, .29);
-        play(t + beat / 2, null, 6000, .09, .22);
-        play(t + beat * (fruit ? .48 : .18), "triangle", base * (fruit && j % 2 ? 2 : 1), fruit ? .19 : .34, .54);
-        play(t + beat * (fruit ? .05 : .5), fruit ? "sine" : "triangle", note, .26, .26);
-        if (rush) {
-          play(t + beat * .75, null, 3600, .07, .22);
-          play(t + beat * (fruit ? .55 : 0), "triangle", note * 1.5, .2, .21);
-          if (!fruit) play(t + beat * .5, "sine", 129, .18, .38, 56);
-        }
-        continue;
+      const base = (fruit ? [65.406, 82.41, 73.416, 98] : [55, 49, 65.406, 61.735])[(j >> 2) % 4];
+      const rush = (total - j) * beat <= 10;
+      const melody = fruit ? [8, 10, 12, 10, 16, 12, 9, 10] : [12, 8, 9, 16, 12, 18, 16, 9];
+      const note = base * melody[j % 8];
+      if (j % 2) play(t, null, 1200, .13, .29);
+      play(t + beat / 2, null, 6000, .09, .22);
+      play(t + beat * (fruit ? .48 : .18), "triangle", base * (fruit && j % 2 ? 2 : 1), fruit ? .19 : .34, .54);
+      play(t + beat * (fruit ? .05 : .5), fruit ? "sine" : "triangle", note, .26, .26);
+      if (rush) {
+        play(t + beat * .75, null, 3600, .07, .22);
+        play(t + beat * (fruit ? .55 : 0), "triangle", note * 1.5, .2, .21);
+        if (!fruit) play(t + beat * .5, "sine", 129, .18, .38, 56);
       }
-      if (j % 2) {
-        play(t, null, 950, .14, .32);
-        play(t + .016, null, 1700, .12, .24);
-      }
-      if (j >= 40 && j < 48) {
-        const roll = j < 44 ? 2 : 4;
-        for (let k = 0; k < roll; k++) play(t + beat * k / roll, null, 720, .1, .12 + (j - 40) * .03);
-        if (j === 40) play(t, "sawtooth", 165, beat * 8, .095, 1320, beat * 7.9);
-      }
-      if (j === total) { play(t, "triangle", 440, .65, .36); break; }
-      play(t + beat / 2, null, 6700, .085, .21);
-      if (j !== 47) {
-        const bass = root * (j % 4 === 3 ? 1.5 : 1);
-        play(t, "triangle", bass, .45, .58, null, .24);
-        play(t, "sawtooth", bass * 2, .44, j >= 48 ? .16 : .08, null, .22);
-      }
-      const lead = root * [8, 12, 16, 9, 12, 8, 18, 12][j % 8];
-      if (j % 2 === 0 || j >= 16) play(t + beat / 2, "triangle", lead, .23, .23);
-      if (j >= 48) {
-        play(t, "sawtooth", lead, .35, .12);
-        play(t, "triangle", lead * 1.006, .35, .22);
-        play(t + beat * .75, "sine", root * 2, .11, .25);
-      }
-      if (j >= 80) play(t + beat * .25, null, 5400, .045, .15);
     }
   }
   schedule();
