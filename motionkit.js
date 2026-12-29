@@ -13,14 +13,6 @@ export function smooth(old, p, dt, unit, base) {
   });
 }
 
-// 인식 기록(시간순 [{t, people}])에서 시각 t의 관절 위치를 앞뒤 기록 사이로 계산한다. 사람마다 from = 직전 기록의 같은 사람
-export function poseAt(log, t) {
-  const i = log.findIndex(s => s.t >= t);
-  if (i < 0) return log.at(-1)?.people || [];
-  const b = log[i], a = log[i - 1], u = a ? Math.max(0, (t - a.t) / (b.t - a.t)) : 1;
-  return b.people.map(p => a && p.from ? p.map((q, k) => { const o = p.from[k]; return { ...q, x: o.x + (q.x - o.x) * u, y: o.y + (q.y - o.y) * u }; }) : p);
-}
-
 let ac;
 export function beep(freqs, len = .1, type = "triangle", vol = .2) {
   if (!ac) return;
@@ -48,7 +40,7 @@ export function run(game) {
   const root = parent.document, players = new URLSearchParams(location.search).get("n") === "2" ? 2 : 1;
   const $ = s => document.querySelector(s), c = $("canvas"), v = $("video"), g = c.getContext("2d");
   const menu = $("#menu"), msg = $("#msg"), quit = $("#quit");
-  let worker, loaded = false, pending = false, busy = false, playing = false, people = [], lastV = -1, lastDet = 0, live = [], frames = [], log = [], pool = [], lag = 100, fps = 0, prev = 0, ready = 0, tick = 0;
+  let worker, loaded = false, pending = false, busy = false, playing = false, people = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, tick = 0;
 
   const ask = (m, img) => new Promise((ok, no) => {
     const { port1, port2 } = new MessageChannel();
@@ -62,8 +54,7 @@ export function run(game) {
       if (v.videoWidth !== W) return;
       people = track(found.map(p => p.map(q => ({ x: (1 - q.x) * W, y: q.y * H, v: q.visibility ?? 1 }))), W, H, (now - lastDet) / 1000);
       fps = fps * .9 + 100 / Math.max(now - lastDet, 1); lastDet = now;
-      if (log.length) { const need = Math.min(performance.now() - log.at(-1).t, 350); lag += (need - lag) * (need > lag ? .5 : .05); }
-      log.push({ t: now, people });
+      seenAt = now;
     } catch (e) { console.error("자세 인식 실패", e); }
     finally { pending = false; }
   }
@@ -72,9 +63,7 @@ export function run(game) {
     return found.map(p => {
       const a = center(p), d = rest.map(o => { const b = center(o); return Math.hypot(a.x - b.x, a.y - b.y); }), i = d.indexOf(Math.min(...d));
       const old = i >= 0 && d[i] < U * .35 && dt < .5 ? rest.splice(i, 1)[0] : null;
-      const q = smooth(old, p, Math.max(dt, .005), U, players === 1 ? 1.4 : 1);
-      q.from = old;
-      return q;
+      return smooth(old, p, Math.max(dt, .005), U, players === 1 ? 1.4 : 1);
     });
   }
   const full = () => root.fullscreenElement || root.documentElement.requestFullscreen?.().catch(() => {});
@@ -115,7 +104,7 @@ export function run(game) {
     if (busy) return; busy = true; menu.dataset.loading = ""; delete menu.dataset.result; msg.textContent = "준비 중…";
     try {
       ac = parent.gameAudio; ac.resume();
-      people = []; reset();
+      people = []; seenAt = 0; lastV = -1;
       await setup();
       navigator.wakeLock?.request("screen").catch(() => {});
       stage.show(true); menu.style.display = "none"; quit.style.display = "block";
@@ -128,33 +117,21 @@ export function run(game) {
 
   function slots(W) {
     const size = p => Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
-    const big = [...live].sort((a, b) => size(b) - size(a));
+    const big = [...people].sort((a, b) => size(b) - size(a));
     if (players === 1) return [big[0] || null];
     const left = p => (p[11].x + p[12].x) / 2 < W / 2;
     return [big.find(left) || null, big.find(p => !left(p)) || null];
   }
-  function reset() { pool.push(...frames.map(f => f.c)); frames = []; log = []; lastV = -1; }
+  // 카메라 장면은 인식을 기다리지 않고 바로 그린다. 기다렸다 맞춰 그리면 점은 손에 붙지만 TV에서 조작이 늦게 느껴진다
   function show(now, W, H) {
-    if (v.currentTime !== lastV) {
-      lastV = v.currentTime;
-      const s = pool.pop() || document.createElement("canvas");
-      if (s.width !== W || s.height !== H) { s.width = W; s.height = H; }
-      s.getContext("2d").drawImage(v, 0, 0, W, H); frames.push({ t: now, c: s });
-      if (!pending) detect(now, W, H);
-    }
-    const last = log.at(-1)?.t ?? 0, T = now - last < 500 ? Math.min(now - lag, last) : now - lag;
-    while (frames.length > 1 && (frames[1].t <= T || frames.length > 20)) pool.push(frames.shift().c);
-    if (!frames.length) return;
-    while (log.length > 1 && log[1].t < frames[0].t) { log.shift(); log[0].people.forEach(p => p.from = null); }
-    live = poseAt(log, frames[0].t);
-    // 샘플과 동일하게 색 보정·비네트 없이 원본 카메라 영상을 그대로 밝고 선명하게 그린다
-    g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(frames[0].c, 0, 0, W, H); g.restore();
+    if (v.currentTime !== lastV && !pending) { lastV = v.currentTime; detect(now, W, H); }
+    g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(v, 0, 0, W, H); g.restore();
   }
   function frame(now) {
     requestAnimationFrame(frame);
     if (!loaded || busy || v.readyState < 2) return;
     const W = v.videoWidth, H = v.videoHeight, dt = Math.min((now - prev) / 1000, .05); prev = now;
-    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; people = []; reset(); fx.badgeKey = ""; }
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; people = []; seenAt = 0; lastV = -1; fx.badgeKey = ""; }
     const t0 = performance.now();
     show(now, W, H);
     let curSlots = null;
@@ -181,13 +158,13 @@ export function run(game) {
     if (playing === true) {
       curSlots = slots(W);
       fx.beginWorld(g, W, H, dt);
-      const end = game.draw(g, W, H, curSlots, now, dt, performance.now() - Math.min(frames[0]?.t ?? now, log.at(-1)?.t ?? now));
+      const end = game.draw(g, W, H, curSlots, now, dt, performance.now() - (seenAt || now));
       if (end) { g.restore(); fx.clear(); beep([523, 659, 784, 1047], .14); stop(end); return; }
       fx.endWorld(g, W, H, now, dt);
     }
     if (playing) {
       fx.endFrame(performance.now() - t0, dt);
-      stage.tracking(Math.round(fps), live.length, curSlots, dt);
+      stage.tracking(Math.round(fps), people.length, curSlots, dt);
     }
   }
   requestAnimationFrame(frame);
