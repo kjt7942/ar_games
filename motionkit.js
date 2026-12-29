@@ -38,19 +38,14 @@ export function run(game) {
   if (!window.frameElement) return location.replace("../");
   stage.mount(game);
   const root = parent.document, players = new URLSearchParams(location.search).get("n") === "2" ? 2 : 1;
-  const $ = s => document.querySelector(s), c = $("canvas"), v = $("video"), g = c.getContext("2d");
+  const $ = s => document.querySelector(s), c = $("canvas"), { motion } = parent, v = motion.video, g = c.getContext("2d");
   const menu = $("#menu"), msg = $("#msg"), quit = $("#quit");
-  let worker, loaded = false, pending = false, busy = false, playing = false, people = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, tick = 0;
+  let pending = false, busy = false, playing = false, people = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, tick = 0;
 
-  const ask = (m, img) => new Promise((ok, no) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = ({ data }) => { port1.close(); data.err ? no(Error(data.err)) : ok(data.r); };
-    worker.postMessage({ ...m, img }, img ? [port2, img] : [port2]);
-  });
   async function detect(now, W, H) {
     pending = true;
     try {
-      const found = await ask({}, await createImageBitmap(v));
+      const found = await motion.detect();
       if (v.videoWidth !== W) return;
       people = track(found.map(p => p.map(q => ({ x: (1 - q.x) * W, y: q.y * H, v: q.visibility ?? 1 }))), W, H, (now - lastDet) / 1000);
       fps = fps * .9 + 100 / Math.max(now - lastDet, 1); lastDet = now;
@@ -68,28 +63,14 @@ export function run(game) {
   }
   const full = () => root.fullscreenElement || root.documentElement.requestFullscreen?.().catch(() => {});
   c.onclick = full;
-  const release = () => { v.srcObject?.getTracks().forEach(t => t.stop()); v.srcObject = null; };
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden || !v.srcObject) return;
-    release(); if (playing) stop("화면을 벗어나서 멈췄어요. 다시 해볼까요?");
-  });
+  // 화면을 벗어나면 메인 화면(handpick.js)이 카메라를 끈다
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) stop("화면을 벗어나서 멈췄어요. 다시 해볼까요?"); });
   async function setup() {
-    if (!v.srcObject) {
-      msg.textContent = "카메라 켜는 중…";
-      if (!navigator.mediaDevices) throw Error("이 브라우저에서는 카메라를 쓸 수 없어요. Chrome으로 열어주세요.");
-      v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
-      const slow = new Promise((_, no) => setTimeout(() => no(Error("카메라가 응답하지 않아요. 카메라를 쓰는 다른 탭이나 앱을 닫고 다시 눌러주세요.")), 8000));
-      try { await Promise.race([v.play(), slow]); } catch (e) { release(); throw e; }
-    }
+    msg.textContent = "카메라 켜는 중…";
+    await motion.open();
     full();
-    if (!loaded) {
-      msg.textContent = "동작 인식 불러오는 중… (처음엔 조금 걸려요)";
-      worker?.terminate(); worker = new Worker(new URL("posework.js", import.meta.url));
-      const broken = new Promise((_, no) => worker.onerror = () => no(Error("동작 인식을 불러오지 못했어요.")));
-      console.info("자세 인식:", await Promise.race([ask({ load: players }, await createImageBitmap(v)), broken]));
-      loaded = true;
-    }
-    await ask({ players });
+    msg.textContent = "동작 인식 불러오는 중… (처음엔 조금 걸려요)";
+    await motion.load(players);
   }
   let backing;
   function stop(text) {
@@ -129,7 +110,7 @@ export function run(game) {
   }
   function frame(now) {
     requestAnimationFrame(frame);
-    if (!loaded || busy || v.readyState < 2) return;
+    if (!playing || busy || v.readyState < 2) return;
     const W = v.videoWidth, H = v.videoHeight, dt = Math.min((now - prev) / 1000, .05); prev = now;
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; people = []; seenAt = 0; lastV = -1; fx.badgeKey = ""; }
     const t0 = performance.now();

@@ -560,7 +560,7 @@ export const stage = {
     document.body.style.setProperty("--field", `url(${dir}${scene}-field.webp)`);
     const edge = scene === "balloon" ? ["pink","blue","violet"] : scene === "fruit" ? ["apple","grapes","berry"] : [];
     document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
-    document.body.innerHTML = `<canvas></canvas><video playsinline muted hidden></video>
+    document.body.innerHTML = `<canvas></canvas>
       <div id="hud" hidden>
         <div class="badge"><span></span><div class="streak"></div></div>
         <div class="badge b"><span></span><div class="streak"></div></div>

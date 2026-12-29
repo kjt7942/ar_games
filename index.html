@@ -35,7 +35,19 @@ main button+button{background:linear-gradient(#5fe0ff,#1486ef);--d:#0b3787}
 main button:active{transform:translateY(.12em);box-shadow:inset 0 .08em 0 #fff9,0 .02em 0 var(--d)}
 main button:focus-visible{outline:.08em solid #fff}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9;background:#06235c}
-body:has(iframe)>:not(iframe){display:none}
+body:has(iframe)>:not(iframe,.hand){display:none}
+/* 손 조작 */
+.hand{position:fixed;z-index:10;pointer-events:none}.hand[hidden]{display:none!important}
+#mirror{left:max(2em,env(safe-area-inset-left));bottom:max(2em,env(safe-area-inset-bottom));width:34em;border-radius:2.4em;overflow:hidden;background:#06235c;border:.5em solid #fff;box-shadow:0 1em 2em #0a1c5a77}
+#mirror video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;transform:scaleX(-1)}
+#mirror p{margin:0;padding:.35em .2em .45em;font-size:2.5em}
+#cursor{left:0;top:0;width:15em;height:15em;margin:-7.5em;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(#fff 56%,#0000 58%),conic-gradient(#ff3d7f calc(var(--p,0)*360deg),#0f2587aa 0);box-shadow:0 .8em 1.6em #0a1c5a88}
+#cursor img{width:52%}
+#handBtn{position:fixed;z-index:4;left:max(3em,env(safe-area-inset-left));bottom:max(2.4em,env(safe-area-inset-bottom));border:0;border-radius:9em;padding:.45em .9em;color:#fff;font:inherit;font-size:4em;cursor:pointer;
+  background:linear-gradient(#ff7ab0,#e32464);box-shadow:0 .14em 0 #8f0d3c,0 .4em .6em #0a1c5a55}
+.hands #handBtn{left:calc(max(2em,env(safe-area-inset-left)) + 10em);font-size:3.2em}.hands #inst{display:none}
+#inst.show~#handBtn{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 130px)}
 @media(hover:hover){main button:hover{filter:brightness(1.1)}}
 body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));width:110em;bottom:max(1.6em,env(safe-area-inset-bottom))}body>p span{font-size:3.2em}
 @keyframes sky{to{transform:translateX(1.5%) scale(1.03)}}
@@ -58,6 +70,7 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));widt
   main section>div:after{inset:0 0 0 auto;width:72%;height:auto;background:linear-gradient(90deg,transparent,var(--c) 26%)}
   main i{inset:0 64% 0 0}main b,main span{left:33%}main b{font-size:6.2em;bottom:2.3em}main span{display:none}
   nav{inset:auto 1.6em 1.6em 35%;height:11em}main button{font-size:6em}
+  #handBtn{left:50%;translate:-50%;bottom:auto;top:22em}.hands #handBtn{left:50%;top:27em}#inst.show~#handBtn{bottom:auto}
   body>p{left:0;right:0;width:auto}body>p span{font-size:3.3em}}
 /* 설치 안내 */
 #inst{position:fixed;left:12px;bottom:max(12px,env(safe-area-inset-bottom));box-sizing:border-box;width:min(41%,430px);z-index:5;background:#fff;border-radius:24px;padding:14px;text-align:left;box-shadow:0 14px 40px #1a3a8a55;display:flex;gap:12px;align-items:center;visibility:hidden;opacity:0;transform:translateY(120%);transition:transform .5s cubic-bezier(.2,1.3,.4,1),opacity .3s,visibility 0s .5s}
@@ -84,6 +97,10 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));widt
 </main>
 <p><span>폰을 세워 두고 2~3걸음 물러나세요 · 영상은 기기 밖으로 나가지 않아요</span></p>
 <div id="inst" role="dialog" aria-live="polite"><img src="icons/icon-192.png" alt=""><div class="tx"><b id="instT">앱으로 설치하기</b><p id="instP"></p></div><div class="bt"><button class="ok" id="instOk">설치</button><button class="no" id="instNo">나중에</button><button class="no" id="instHave">이미 설치했어요</button></div></div>
+<button id="handBtn">손으로 조작</button>
+<div id="mirror" class="hand" hidden><video id="cam" playsinline muted></video><p role="status"></p></div>
+<div id="cursor" class="hand" hidden><img src="img/ar/hand.webp" alt=""></div>
+<script src="handpick.js"></script>
 <script>
 // 게임을 이 화면 안에 띄운다. 페이지를 옮기면 버튼을 누른 순간의 전체 화면·소리 허가가 사라지기 때문
 document.querySelectorAll("main button").forEach(b => b.onclick = () => {

@@ -1,4 +1,4 @@
-// 자세 인식 전용 Worker: 인식이 오래 걸려도 게임 화면이 멈추지 않게 한다 (motionkit.js가 사용)
+// 자세 인식 전용 Worker: 인식이 오래 걸려도 게임 화면이 멈추지 않게 한다 (handpick.js가 사용)
 const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const MODEL = k => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${k}/float16/1/pose_landmarker_${k}.task`;
 const FAST = 45;   // 1회 인식이 이 시간(ms) 안에 끝나면 충분히 빠르다고 본다
@@ -30,9 +30,9 @@ async function load(numPoses, img) {
   return `${best.name} ${best.ms.toFixed(0)}ms`;
 }
 
-onmessage = async ({ data: { load: n, players, img }, ports: [port] }) => {
+onmessage = async ({ data: { load: n, img }, ports: [port] }) => {
   try {
-    port.postMessage({ r: n ? await load(n, img) : players ? await lm.setOptions({ numPoses: players }) : detect(lm, img) });
+    port.postMessage({ r: n ? await load(n, img) : detect(lm, img) });
   } catch (e) { port.postMessage({ err: e.message || String(e) }); }
   finally { img?.close(); }
 };

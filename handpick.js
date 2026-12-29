@@ -1,0 +1,138 @@
+// 메인 화면이 카메라와 자세 인식을 갖고 있고, 게임은 parent.motion으로 빌려 쓴다. 게임을 옮겨도 다시 불러오지 않는다.
+// 손 조작을 켜면 메인 화면과 결과 화면의 버튼을 손으로 고른다: 버튼 위에 HOLD 동안 머무르면 누른 것으로 본다.
+(() => {
+  const HOLD = 1200, GRACE = 1000;   // GRACE: 화면이 바뀐 직후에는 고르지 않는다 (게임 끝에 휘두르던 손이 버튼을 누르지 않게)
+  const $ = s => document.querySelector(s), video = $("#cam"), box = $("#mirror"), cursor = $("#cursor"), say = $("#mirror p"), toggle = $("#handBtn");
+  let worker, loading, loaded = false, loadedFor = 0, opening, turn = 0;
+
+  function release() {
+    turn++; opening = null;
+    video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null;
+  }
+  const open = () => opening ??= (async () => {
+    const mine = turn;
+    if (!navigator.mediaDevices) { opening = null; throw Error("이 브라우저에서는 카메라를 쓸 수 없어요. Chrome으로 열어주세요."); }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (mine !== turn) { stream.getTracks().forEach(t => t.stop()); throw Error("카메라가 꺼졌어요. 다시 눌러주세요."); }
+      video.srcObject = stream;
+      stream.getVideoTracks()[0].onended = () => { if (video.srcObject === stream) release(); };
+      const slow = new Promise((_, no) => setTimeout(() => no(Error("카메라가 응답하지 않아요. 카메라를 쓰는 다른 탭이나 앱을 닫고 다시 눌러주세요.")), 8000));
+      await Promise.race([video.play(), slow]);
+    } catch (e) { if (mine === turn) release(); throw e; }
+  })();
+  const ask = (m, img) => new Promise((ok, no) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = ({ data }) => { port1.close(); data.err ? no(Error(data.err)) : ok(data.r); };
+    worker.postMessage({ ...m, img }, img ? [port2, img] : [port2]);
+  });
+  // 인원에 따라 알맞은 모델이 달라서, 인원이 바뀔 때만 새로 불러온다
+  function load(players) {
+    if (loading && loadedFor === players) return loading;
+    worker?.terminate(); loadedFor = players; loaded = pending = false;
+    const w = worker = new Worker("posework.js");
+    const broken = new Promise((_, no) => w.onerror = () => no(Error("동작 인식을 불러오지 못했어요.")));
+    return loading = (async () => {
+      try { console.info("자세 인식:", await Promise.race([ask({ load: players }, await createImageBitmap(video)), broken])); loaded = true; }
+      catch (e) { if (worker === w) loading = null; throw e; }
+    })();
+  }
+  const detect = async () => ask({}, await createImageBitmap(video));
+  window.motion = { video, open, load, detect };
+
+  // ── 손으로 고르기 ──
+  let on = false, pending = false, lastV = -1, aim = null, side = 0, x = 0, y = 0, prev = 0, hot = null, since = 0, screen = null, calm = 0;
+
+  // 몸을 기준으로 손 위치를 화면 전체에 펼친다. 멀리 서 있거나 옆에 서 있어도 팔만 뻗으면 구석까지 닿는다
+  function point(people) {
+    const W = video.videoWidth, H = video.videoHeight, found = [];
+    for (const p of people) {
+      const at = i => ({ x: (1 - p[i].x) * W, y: p[i].y * H, v: p[i].visibility ?? 1 });
+      const a = at(11), b = at(12), hip = at(23), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const u = Math.max(Math.hypot(a.x - b.x, a.y - b.y), hip.v > .5 ? (hip.y - my) * .65 : 0);   // 몸을 옆으로 틀어도 줄지 않는 어깨너비
+      for (const [w, f] of [[15, 19], [16, 20]]) {
+        const h = at(w), t = at(f), hx = (h.x + t.x) / 2, hy = (h.y + t.y) / 2;
+        if (h.v < .5 || hy > my + u * 1.35) continue;      // 내린 손은 무시
+        found.push({ side: w, hy: (hy - my) / u, x: .5 + (hx - mx) / (u * 3.2), y: .5 + (hy - my) / (u * 2.2) });
+      }
+    }
+    const best = found.sort((a, b) => a.hy - b.hy)[0], h = best && (found.find(o => o.side === side && o.hy < best.hy + .5) || best);   // 쓰던 손을 유지
+    side = h?.side;
+    return h ? { x: Math.max(0, Math.min(1, h.x)), y: Math.max(0, Math.min(1, h.y)) } : null;
+  }
+  const buttons = () => {
+    const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu");
+    if (f && (!menu || "loading" in menu.dataset)) return [];
+    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll("main button"))].filter(b => b.getClientRects().length);
+  };
+  // 버튼 둘레까지 넓혀서 가장 가까운 것을 고른다. 고르던 버튼은 조금 우대해 경계에서 깜빡이지 않게 한다
+  function under(list) {
+    let best = null, near = Infinity;
+    for (const b of list) {
+      const r = b.getBoundingClientRect(), pad = Math.min(r.width, r.height) * .6;
+      if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) continue;
+      const d = Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) * (b === hot ? .8 : 1);
+      if (d < near) { near = d; best = b; }
+    }
+    return best;
+  }
+  function pick(b, now) {
+    if (b === hot) return;
+    if (hot) hot.style.scale = hot.style.filter = "";
+    hot = b; since = now;
+    if (b) { b.style.scale = "1.08"; b.style.filter = "brightness(1.15)"; }
+  }
+  async function look() {
+    pending = true;
+    try { aim = point(await detect()); } catch (e) { aim = null; console.error("자세 인식 실패", e); }
+    finally { pending = false; }
+  }
+  function frame(now) {
+    if (!on) return;
+    requestAnimationFrame(frame);
+    const list = buttons(), dt = Math.min(now - prev, 100); prev = now;
+    const ready = list.length > 0 && loaded && video.readyState > 1;
+    if (list[0] !== screen) { screen = list[0]; calm = now + GRACE; aim = null; pick(null, now); }
+    box.hidden = !list.length; cursor.hidden = !ready || !aim;
+    if (!ready) return pick(null, now);
+    if (video.currentTime !== lastV && !pending) { lastV = video.currentTime; look(); }
+    say.textContent = aim ? "버튼 위에 손을 올려 두세요" : "한 손을 들어 주세요";
+    if (!aim) { x = innerWidth / 2; y = innerHeight / 2; return pick(null, now); }
+    const k = 1 - Math.exp(-dt / 70);
+    x += (aim.x * innerWidth - x) * k; y += (aim.y * innerHeight - y) * k;
+    pick(now < calm ? null : under(list), now);
+    const held = hot ? (now - since) / HOLD : 0;
+    cursor.style.translate = `${x}px ${y}px`; cursor.style.setProperty("--p", Math.min(1, held));
+    if (held >= 1) { const b = hot; pick(null, now); calm = now + GRACE; b.click(); }
+  }
+  async function start() {
+    if (!on) requestAnimationFrame(frame);
+    on = true; toggle.textContent = "손 조작 끄기"; document.body.classList.add("hands");
+    box.hidden = false; say.textContent = "카메라 켜는 중…";
+    try {
+      await open();
+      if (!on) return;
+      // 카메라 권한 창이 전체 화면을 풀기 때문에 카메라가 켜진 뒤에 요청한다
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+      navigator.wakeLock?.request("screen").catch(() => {});
+      say.textContent = "동작 인식 불러오는 중…";
+      await (loading || load(1));
+    } catch (e) {
+      if (!on) return;
+      stop(); box.hidden = false;
+      say.textContent = e.name === "NotAllowedError" ? "카메라 권한을 허용해 주세요" : e.message;
+    }
+  }
+  function stop() {
+    on = false; pick(null, 0); aim = null; toggle.textContent = "손으로 조작"; document.body.classList.remove("hands");
+    box.hidden = cursor.hidden = true;
+    if (!$("iframe")) release();
+  }
+  toggle.onclick = () => {
+    if (on) return stop();
+    window.gameAudio ??= new AudioContext(); gameAudio.resume();
+    start();
+  };
+  addEventListener("popstate", () => { if (!on) release(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) release(); else if (on) start(); });
+})();
