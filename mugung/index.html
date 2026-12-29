@@ -9,7 +9,8 @@ const GRACE = 800;      // 돌아본 뒤 이만큼은 봐준다 (화면 지연 +
 const SLACK = .28;      // 어깨너비의 이 비율보다 많이 움직이면 걸린다 (손은 떨림이 커서 1.4배)
 const CHANT = [..."무궁화꽃이피었습니다"], GAP = [0, 0, 0, .6, .6, 1.2, 1.2, 1.2, 1.2, 1.2];
 const NOTE = [440, 440, 392, 440, 523, 440, 392, 440, 392, 330];
-const JOINTS = [0, 11, 12, 13, 14, 15, 16, 25, 26], INK = ["#3aa0ff", "#ff5fa8", "#ff9a24"];
+const ARMS = [0, 11, 12, 13, 14, 15, 16], LEGS = [25, 26, 27, 28], RATE = 4;   // 상체와 다리가 각각 1초에 최대 RATE%씩 채운다: 다리까지 쓰면 두 배
+const JOINTS = [...ARMS, 25, 26], INK = ["#3aa0ff", "#ff5fa8", "#ff9a24"];
 const back = picture("kko-back"), front = picture("kko-proud"), point = picture("kko-point"), shock = picture("kko-run");
 let n, t0, phase, from, until, curve, said, prog, who, caught, over, round;
 const scale = p => Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), p[23].v > .5 ? ((p[23].y + p[24].y) / 2 - (p[11].y + p[12].y) / 2) * .65 : 0, 1);
@@ -29,13 +30,16 @@ function judge(w, i, p, seen, now, W, H) {
   const u = scale(p), old = w.p, dt = (seen - w.seen) / 1000; w.p = p; w.seen = seen;
   if (!old || dt <= 0 || dt > .5) return;
   if (phase === "go") {
-    const ok = JOINTS.filter(k => p[k].v > .5 && old[k].v > .5);
-    const speed = ok.reduce((s, k) => s + Math.hypot(p[k].x - old[k].x, p[k].y - old[k].y), 0) / (ok.length || 1) / u / dt;
-    w.power += (Math.min(1, Math.max(0, speed - .25) / 1.5) - w.power) * Math.min(1, dt * 6);
-    prog[i] = Math.min(100, prog[i] + w.power * dt * 6);
+    const power = (was, list) => {   // 0~1, 화면 밖으로 나간 관절은 뺀다
+      const ok = list.filter(k => p[k].v > .5 && old[k].v > .5 && p[k].y < H);
+      const speed = ok.reduce((s, k) => s + Math.hypot(p[k].x - old[k].x, p[k].y - old[k].y), 0) / (ok.length || 1) / u / dt;
+      return was + (Math.min(1, Math.max(0, speed - .25) / 1.5) - was) * Math.min(1, dt * 6);
+    };
+    w.arm = power(w.arm, ARMS); w.leg = power(w.leg, LEGS);
+    prog[i] = Math.min(100, prog[i] + (w.arm + w.leg) * dt * RATE);
     return;
   }
-  w.power = 0;
+  w.arm = w.leg = 0;
   if (seen < from + GRACE || seen < w.safe) return;
   if (!w.anchor) { w.anchor = p.map(q => ({ ...q })); return; }
   let worst = 0, at = null;
@@ -64,10 +68,10 @@ function gauge(g, x, y, w, v, ink) {
 run({
   max: 3, scene: "mugung", title: "무궁화 꽃",
   help: "꼬꼬가 <b>돌아보면 멈춰요!</b>",
-  tips: [["star", "뛰면 차요"], ["clock", "보면 멈춤"], ["r3d/bomb", "걸리면 -15%"]],
+  tips: [["star", "다리 쓰면 2배"], ["clock", "보면 멈춤"], ["r3d/bomb", "걸리면 -15%"]],
   start(p, now) {
     n = p; t0 = now; round = 0; prog = Array(p).fill(0); caught = over = null;
-    who = Array.from({ length: p }, () => ({ p: null, seen: 0, power: 0, strike: 0, safe: 0, x: null, y: 0 }));
+    who = Array.from({ length: p }, () => ({ p: null, seen: 0, arm: 0, leg: 0, strike: 0, safe: 0, x: null, y: 0 }));
     chant(now);
   },
   draw(g, W, H, slots, now, dt, lag) {
@@ -81,7 +85,7 @@ run({
         if (over.done) for (const [i, p] of slots.entries()) if (p && prog[i] >= 100) fx.hit({ x: p[0].x, y: p[0].y, W, H, r: U * .08, color: "gold", big: true, now });
       } else if (now >= until) phase === "go" ? watch(now) : chant(now);
     } else if (now - over.t > 1600) {
-      if (n === 1) return over.done ? { title: "성공!", points: over.sec + "초", stars: over.sec <= 50 ? 3 : 2 } : { title: "시간 끝!", points: Math.floor(prog[0]) + "%", stars: 1 };
+      if (n === 1) return over.done ? { title: "성공!", points: over.sec + "초", stars: over.sec <= 40 ? 3 : 2 } : { title: "시간 끝!", points: Math.floor(prog[0]) + "%", stars: 1 };
       return { title: winner(), points: prog.map(v => Math.floor(v) + (n === 2 ? "%" : "")).join(" : "), stars: 3 };
     }
     const looking = phase === "watch" && !over, age = now - from, hit = caught && now - caught.t < 1000 ? caught : null;
@@ -109,6 +113,7 @@ run({
       const len = Math.min(lane * .42, U * .42), tx = Math.max(i * lane + len * .6, Math.min((i + 1) * lane - len * .6, p[0].x)), ty = Math.max(H * .2, p[0].y - scale(p) * 1.15), k = Math.min(1, dt * 8);
       w.x = w.x === null ? tx : w.x + (tx - w.x) * k; w.y = w.y ? w.y + (ty - w.y) * k : ty;
       gauge(g, w.x, w.y, len, prog[i], INK[i]);
+      if (!over && w.leg > .3) label(g, "다리 ×2", w.x, w.y + len * .17, len * .12, "#ffe83d");
     });
     if (hit) {   // 어디를 움직였는지 짚어 준다
       g.lineWidth = U * .012; g.strokeStyle = "#ff2a3d"; g.beginPath(); g.arc(hit.x, hit.y, hit.u * (.45 + .1 * Math.sin(now / 60)), 0, 7); g.stroke();
