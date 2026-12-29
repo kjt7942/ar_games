@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><link rel="icon" href="../img/ar/star.webp"><title>그림 노래 (시제품)</title>
+<style>
+*{box-sizing:border-box;margin:0}html,body{height:100%;background:#0b0a1e;color:#fff;font-family:system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}video{position:fixed;width:2px;height:2px;opacity:0;pointer-events:none}
+nav{position:fixed;top:0;bottom:0;display:none;flex-direction:column;justify-content:center;gap:2.4vh;padding:0 max(1.2vw,env(safe-area-inset-left))}
+nav.on{display:flex}#inks{left:0}#acts{right:0}
+nav button{width:15vh;height:15vh;max-width:15vw;max-height:15vw;border:.6vh solid #fff8;border-radius:26%;color:#fff;font:800 min(2.7vh,2.7vw)/1.15 system-ui,sans-serif;background:#1b1740d9;text-shadow:0 1px 3px #000a;cursor:pointer;transition:transform .15s,box-shadow .15s}
+nav button b{display:block;font-size:min(5.4vh,5.4vw);line-height:1.1}
+#inks button{background:color-mix(in srgb,var(--c) 72%,#120d30)}#inks [aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 .5vh var(--c),0 0 4vh var(--c);transform:scale(1.1)}
+nav .over{transform:scale(1.16);border-color:#fff}#save.rec{background:#d3123f}
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vh;text-align:center;padding:4vh 5vw;background:radial-gradient(circle at 50% 30%,#3a2a86,#0b0a1e 75%)}
+h1{font-size:min(11vh,11vw)}#intro p{font-size:min(4.2vh,4.4vw);line-height:1.5}ul{display:flex;gap:4vw;list-style:none;padding:0;font-size:min(3.8vh,3.8vw);line-height:1.4}ul b{display:block;font-size:min(12vh,12vw);line-height:1.2}
+#go{font:800 min(5.6vh,6vw) system-ui;padding:.5em 1.6em;border:0;border-radius:99px;background:#ffb21e;color:#33200a;cursor:pointer}#go:disabled{opacity:.5}
+button:focus-visible{outline:4px solid #fff;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){nav button{transition:none}}
+</style></head><body>
+<video playsinline muted></video><canvas></canvas>
+<nav id="inks" aria-label="악기"></nav>
+<nav id="acts" aria-label="도구"><button id="song"><b>♪</b>다음 노래</button><button id="undo"><b>↩</b>되돌리기</button><button id="wipe"><b>✕</b>새 그림</button><button id="save"><b>●</b><span>영상 저장</span></button></nav>
+<div id="intro"><h1>그림 노래</h1><p id="msg" role="status">허공에 그린 그림이 노래가 돼요. 폰을 세워 두고 한 걸음 물러나세요.</p>
+<ul><li><b>🤏</b>모으면 그리기</li><li><b>✋</b>펴면 멈춤</li><li><b>✊</b>주먹은 지우개</li></ul><button id="go">시작</button></div>
+<script type="module">
+import { smooth, label } from "../motionkit.js";
+import { picture } from "../motionart.js";
+import { band, TUNES } from "./band.js";
+import { snap } from "./melody.js";
+const $ = s => document.querySelector(s), c = $("canvas"), g = c.getContext("2d"), v = $("video"), msg = $("#msg"), debug = new URLSearchParams(location.search).has("debug");
+const INK = { piano: ["피아노", "#ffd21f", 48, "🎹"], guitar: ["기타", "#ff4fa3", 332, "🎸"], flute: ["플루트", "#39b8ff", 202, "🪈"], chip: ["뿅뿅", "#4dea5b", 128, "👾"] };
+const LEFT = .13, RIGHT = .87, inX = x => (x - LEFT) / (RIGHT - LEFT), outX = x => LEFT + x * (RIGHT - LEFT);   // 양옆 단추 자리를 뺀 곳이 악보
+const moti = picture("moti-run"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let W, H, ac, music, strokes = [], now = null, ink = "piano", tune = 0, sparks = [], queue = [], layer = document.createElement("canvas"), stale = true, moY = .5, credit = 0, rec;
+
+for (const [id, [name, color, , icon]] of Object.entries(INK)) {
+  const b = document.createElement("button"); b.style.setProperty("--c", color); b.dataset.ink = id; b.innerHTML = `<b>${icon}</b>${name}`; b.onclick = () => choose(id); $("#inks").append(b);
+}
+function choose(id) { ink = id; for (const b of $("#inks").children) b.setAttribute("aria-pressed", b.dataset.ink === id); music?.voice(id, 72, .7); }
+$("#song").onclick = () => { tune = (tune + 1) % TUNES.length; queue = []; music.start(TUNES[tune]); credit = performance.now() + 3500; };
+$("#undo").onclick = () => { strokes.pop(); stale = true; };
+$("#wipe").onclick = () => { strokes = []; stale = true; };
+
+// ── 펜: 손과 마우스·터치가 함께 쓴다. 좌표는 화면 비율(0~1) ──
+function down(x, y) { now = { voice: ink, points: [], last: 0, heard: 0 }; move(x, y); }
+function move(x, y) {
+  if (!now) return;
+  const t = performance.now(), p = now.points.at(-1), X = inX(x); let w = .7;
+  if (p) {
+    const d = Math.hypot((X - p.x) * W * (RIGHT - LEFT), (y - p.y) * H) / Math.min(W, H); if (d < .004) return;
+    w = p.w * .7 + .3 * Math.min(1, Math.max(.25, 1.15 - d / Math.max(.008, (t - p.t) / 1000) * .55));   // 천천히 그리면 굵고 크게
+  }
+  now.points.push({ x: X, y, w, t });
+  // 그리는 동안에도 그 높이의 소리를 바로 들려준다
+  const midi = snap(y, music.chords[Math.floor(music.position % 1 * 4)], false);
+  if (midi !== now.last && t - now.heard > 110) { now.last = midi; now.heard = t; music.voice(now.voice, midi, .3 + w * .3); }
+  if (!calm) spark(x, y, INK[now.voice][2], 2);
+}
+function up(trim) {   // 손가락을 펴는 동안 삐친 끝부분은 잘라낸다
+  if (!now) return;
+  const end = now.points.at(-1).t; if (trim && now.points.length > 8) now.points = now.points.filter(p => p.t < end - 60);
+  if (now.points.length > 2) strokes.push(now); now = null; stale = true;
+}
+function rub(x, y) {
+  const r = Math.min(W, H) * .075, out = [];
+  for (const s of strokes) {
+    let part = []; const parts = [part];
+    for (const p of s.points) if (Math.hypot((outX(p.x) - x) * W, (p.y - y) * H) < r) { if (part.length) parts.push(part = []); } else part.push(p);
+    if (parts.length === 1 && part.length === s.points.length) out.push(s);
+    else { stale = true; for (const points of parts) if (points.length > 2) out.push({ ...s, points }); }
+  }
+  strokes = out;
+}
+let mouse = false;
+c.onpointerdown = e => { if (!music) return; mouse = true; c.setPointerCapture(e.pointerId); down(e.clientX / innerWidth, e.clientY / innerHeight); };
+c.onpointermove = e => mouse && move(e.clientX / innerWidth, e.clientY / innerHeight);
+c.onpointerup = c.onpointercancel = () => { mouse = false; up(); };
+
+// ── 손 찾기: 멀리 있는 작은 손도 잡도록 화면을 나눠 확대해 보고, 찾으면 손 주변만 계속 본다 ──
+let worker, busy = false, box = null, hunt = 0, joints = null, seen = 0, lastDet = 0, pinch = false, fist = 0, pen = null, mode = "", over = null, fps = 0, hold = false, held = 0;
+const ask = (m, img) => new Promise((ok, no) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = ({ data }) => { port1.close(); data.err ? no(Error(data.err)) : ok(data.r); }; worker.postMessage({ ...m, img }, [port2, img]); });
+function view() {   // 카메라 원본에서 볼 네모
+  const w = v.videoWidth, h = v.videoHeight; if (box) return box;
+  const s = Math.min(w, h) * .62, cols = Math.max(2, Math.ceil(w / s * 1.25)), rows = Math.max(2, Math.ceil(h / s * 1.25)), k = hunt++ % (cols * rows + 1);
+  if (!k) return { x: 0, y: 0, w, h };
+  const i = (k - 1) % cols, r = (k - 1 - i) / cols; return { x: (w - s) * i / (cols - 1), y: (h - s) * r / (rows - 1), w: s, h: s };
+}
+async function look() {
+  if (busy || v.readyState < 2) return; busy = true;
+  try {
+    const a = view(), found = await ask({}, await createImageBitmap(v, a.x, a.y, a.w, a.h)), t = performance.now(), dt = Math.max(.005, (t - lastDet) / 1000);
+    fps = fps * .9 + .1 / dt; lastDet = t;
+    if (found) hand(found.map(p => ({ x: a.x + p.x * a.w, y: a.y + p.y * a.h, v: 1 })), t, dt);
+    else if (t - seen > (now ? 400 : 220)) { box = null; joints = null; pen = null; pinch = false; fist = 0; mode = ""; hover(null); if (!mouse) up(); }
+  } catch (e) { console.error("손 인식 실패", e); }
+  finally { busy = false; }
+}
+const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function shape(p, was) {   // 손 모양. 손 크기로 나눠서 거리와 상관없게 본다
+  const size = Math.max(far(p[0], p[9]), far(p[5], p[17]) * 1.3) || 1, gap = far(p[4], p[8]) / size;
+  const bent = [[8, 6], [12, 10], [16, 14], [20, 18]].map(([tip, mid]) => far(p[tip], p[0]) < far(p[mid], p[0]) * 1.03);
+  const closed = bent.every(Boolean) && far(p[8], p[5]) < size * .55;
+  return { size, gap, closed, pinch: !closed && gap < (was ? .46 : .3) };
+}
+function hand(raw, t, dt) {
+  const U = Math.min(v.videoWidth, v.videoHeight), p = joints = smooth(t - seen < 250 ? joints : null, raw, dt, U, 2.2), s = shape(raw, pinch); seen = t;
+  const xs = raw.map(q => q.x), ys = raw.map(q => q.y), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  // 네모는 손 크기의 9배가 가장 잘 잡혔다(더 바짝 확대하면 놓친다). 자주 옮기면 추적이 끊겨서, 손이 치우치거나 크기가 많이 달라졌을 때만 옮긴다
+  const side = Math.min(U, Math.max(240, s.size * 9));
+  if (!box || Math.abs(cx - box.x - box.w / 2) > box.w * .2 && (cx > box.w / 2 && cx < v.videoWidth - box.w / 2) || Math.abs(cy - box.y - box.h / 2) > box.h * .2 && (cy > box.h / 2 && cy < v.videoHeight - box.h / 2) || side > box.w * 1.5 || side < box.w * .6)
+    box = { x: Math.min(v.videoWidth - side, Math.max(0, cx - side / 2)), y: Math.min(v.videoHeight - side, Math.max(0, cy - side / 2)), w: side, h: side };
+  fist = s.closed ? fist + 1 : 0; const rubbing = fist > 2, was = pinch; if (s.pinch) held = t;
+  pinch = s.pinch || was && t - held < (s.gap > .7 ? 90 : 200);   // 판정이 잠깐 깜빡여도 선이 끊기지 않게 봐준다
+  const at = rubbing ? p[9] : { x: (p[4].x + p[8].x) / 2, y: (p[4].y + p[8].y) / 2 }; pen = screen(at);
+  mode = rubbing ? "rub" : pinch ? "draw" : "idle";
+  if (mouse) return;
+  if (rubbing) { up(); hover(null); rub(pen.x, pen.y); return; }
+  const target = !now && button(pen); if (!now) hover(target);
+  if (pinch && !was) { if (target) { hold = true; target.click(); } else if (!hold) down(pen.x, pen.y); }
+  else if (s.pinch && !hold) move(pen.x, pen.y);
+  if (!pinch) { hold = false; up(true); }
+}
+const fit = () => { const k = Math.max(W / v.videoWidth, H / v.videoHeight); return { k, x: (W - v.videoWidth * k) / 2, y: (H - v.videoHeight * k) / 2 }; };
+const screen = p => { const f = fit(); return { x: 1 - (f.x + p.x * f.k) / W, y: (f.y + p.y * f.k) / H }; };   // 거울 좌표
+function button(p) { const x = p.x * innerWidth, y = p.y * innerHeight; return [...document.querySelectorAll("nav button")].find(b => { const r = b.getBoundingClientRect(); return x > r.left - 8 && x < r.right + 8 && y > r.top - 6 && y < r.bottom + 6; }); }
+function hover(b) { if (b === over) return; over?.classList.remove("over"); over = b; over?.classList.add("over"); }
+
+// ── 그리기 ──
+const spark = (x, y, hue, n) => { for (let i = 0; i < n && sparks.length < 260; i++) { const a = Math.random() * 6.3, s = .03 + Math.random() * .16; sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - .04, life: 1, hue }); } };
+const width = w => Math.min(W, H) * (.007 + .011 * w);
+function ribbon(g, line, from = 1) {   // 바깥 빛, 색 띠, 흰 심. 악기 색을 중심으로 색조가 조금씩 흐른다
+  const p = line.points, hue = INK[line.voice][2]; g.lineCap = g.lineJoin = "round";
+  for (const [k, a, l] of [[3.4, .16, 60], [2, .3, 58], [1, 1, 62], [.34, .95, 95]]) for (let i = Math.max(1, from); i < p.length; i++) {
+    const q = p[i - 1], r = p[i]; g.globalAlpha = a; g.strokeStyle = `hsl(${hue + Math.sin(i * .11) * 14} 100% ${l}%)`; g.lineWidth = width(r.w) * k;
+    g.beginPath(); g.moveTo(outX(q.x) * W, q.y * H); g.lineTo(outX(r.x) * W, r.y * H); g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+let last = 0;
+function frame(t) {
+  requestAnimationFrame(frame); look();
+  const dt = Math.min(.05, (t - last) / 1000); last = t;
+  const k = Math.min(1, 1280 / innerWidth) * Math.min(devicePixelRatio, innerWidth < 1280 ? 1280 / innerWidth : 1), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k);
+  if (c.width !== w || c.height !== h) { c.width = layer.width = W = w; c.height = layer.height = H = h; stale = true; }
+  const f = fit(), U = Math.min(W, H), pos = music.position, x = pos % 1;
+  g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(v, f.x, f.y, v.videoWidth * f.k, v.videoHeight * f.k); g.restore();
+  g.fillStyle = "rgba(10,6,40,.36)"; g.fillRect(0, 0, W, H);
+  g.fillStyle = "#ffffff30"; for (let i = 0; i <= 16; i++) g.fillRect(outX(i / 16) * W - 1, H * .975, 2, i % 4 ? H * .012 : H * .025);   // 박자 눈금
+  if (stale) { const l = layer.getContext("2d"); l.clearRect(0, 0, W, H); strokes.forEach(s => ribbon(l, s)); stale = false; }
+  g.drawImage(layer, 0, 0); if (now) ribbon(g, now);
+
+  // 빛줄기가 방금 지나간 곳을 하얗게 달군다
+  g.lineCap = "round"; let ride = null;
+  for (const s of strokes) for (let i = 1; i < s.points.length; i++) {
+    const a = s.points[i - 1], b = s.points[i], age = x - (a.x + b.x) / 2; if (age < -.004 || age > .09) continue;
+    if (age < .012) ride = ride === null ? a.y : Math.min(ride, a.y);
+    g.globalAlpha = (1 - Math.max(0, age) / .09) * .9; g.strokeStyle = "#fff"; g.lineWidth = width(b.w) * 1.5; g.beginPath(); g.moveTo(outX(a.x) * W, a.y * H); g.lineTo(outX(b.x) * W, b.y * H); g.stroke();
+  }
+  g.globalAlpha = 1;
+  const px = outX(x) * W, glow = g.createLinearGradient(px - U * .16, 0, px, 0); glow.addColorStop(0, "#fff0"); glow.addColorStop(1, "#ffffff45");
+  g.fillStyle = glow; g.fillRect(px - U * .16, 0, U * .16, H); g.fillStyle = "#fff"; g.fillRect(px - 1.5, 0, 3, H);
+  while (queue.length && queue[0].t <= ac.currentTime) { const n = queue.shift(); spark(outX(n.x), n.y, INK[n.voice][2], calm ? 0 : 9); }
+  // 모션이는 선을 타고, 선이 없으면 바닥을 달린다
+  moY += ((ride ?? .9) - moY) * Math.min(1, dt * (ride === null ? 5 : 16));
+  moti(g, px, moY * H - U * .075 - (calm ? 0 : Math.abs(Math.sin(pos * 16 * Math.PI)) * U * .02), 0, U * .15);
+
+  g.globalCompositeOperation = "lighter";
+  sparks = sparks.filter(s => (s.life -= dt * 1.7) > 0);
+  for (const s of sparks) { s.x += s.vx * dt * H / W; s.y += s.vy * dt; s.vy += dt * .12; g.globalAlpha = s.life; g.fillStyle = `hsl(${s.hue} 100% 70%)`; g.beginPath(); g.arc(s.x * W, s.y * H, U * .006 * s.life + 1, 0, 6.3); g.fill(); }
+  g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+  if (joints) {
+    const q = joints.map(screen), color = mode === "draw" ? INK[now?.voice ?? ink][1] : mode === "rub" ? "#ff9d2e" : "#ffffffb0";
+    g.fillStyle = color; for (const p of q) { g.beginPath(); g.arc(p.x * W, p.y * H, U * .005, 0, 6.3); g.fill(); }
+    g.strokeStyle = color; g.lineWidth = U * .006; g.beginPath(); g.arc(pen.x * W, pen.y * H, U * (mode === "rub" ? .075 : mode === "draw" ? .018 : .028), 0, 6.3); g.stroke();
+    if (mode === "draw") { g.fillStyle = "#fff"; g.beginPath(); g.arc(pen.x * W, pen.y * H, U * .008, 0, 6.3); g.fill(); }
+  }
+  const tip = !joints ? "손을 카메라에 보여 주세요" : !strokes.length && !now ? "🤏 엄지와 검지를 모으고 그려 보세요" : t < credit ? "♪ " + music.title : "";
+  if (tip && !mouse) label(g, tip, W / 2, H * .07, U * .05);
+  if (debug) label(g, `손 ${fps.toFixed(0)}회/초 · ${mode || "없음"} · ${joints ? Math.round(shape(joints).size) + "px" : "-"}`, W / 2, H * .94, U * .035);
+  record(pos);
+}
+
+// ── 영상 저장: 다음 바퀴 처음부터 한 바퀴를 그림과 소리째 담는다. 파일은 이 기기에만 저장된다 ──
+const state = s => { $("#save span").textContent = s; $("#save").classList.toggle("rec", s !== "영상 저장"); };
+$("#save").onclick = () => { if (rec) return; if (!window.MediaRecorder || !c.captureStream) return state("저장 안 됨"); rec = { from: Math.floor(music.position) + 1 }; state("곧 시작…"); };
+function record(pos) {
+  if (!rec) return;
+  if (!rec.tape && pos >= rec.from) {
+    const type = ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/webm;codecs=vp9,opus", "video/webm"].find(t => MediaRecorder.isTypeSupported(t)), bits = [], tape = rec.tape = new MediaRecorder(new MediaStream([...c.captureStream(30).getVideoTracks(), ...music.stream().getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 6e6 });
+    tape.ondataavailable = e => bits.push(e.data);
+    tape.onstop = () => { const a = document.createElement("a"), url = URL.createObjectURL(new Blob(bits, { type })); a.href = url; a.download = "그림노래." + (type.includes("mp4") ? "mp4" : "webm"); a.click(); setTimeout(() => URL.revokeObjectURL(url), 9e3); rec = null; state("영상 저장"); };
+    tape.start(); state("녹화 중");
+  } else if (rec.tape?.state === "recording" && pos >= rec.from + 1.05) { rec.tape.stop(); state("저장 중…"); }
+}
+
+$("#go").onclick = async () => {
+  $("#go").disabled = true;
+  try {
+    ac ??= new AudioContext(); ac.resume(); document.documentElement.requestFullscreen?.().catch(() => {});
+    msg.textContent = "카메라 켜는 중…";
+    if (!navigator.mediaDevices) throw Error("이 브라우저에서는 카메라를 쓸 수 없어요. Chrome으로 열어주세요.");
+    v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } }); await v.play();
+    msg.textContent = "손 인식 불러오는 중… (처음엔 조금 걸려요)";
+    worker = new Worker("handwork.js"); const broken = new Promise((_, no) => worker.onerror = () => no(Error("손 인식을 불러오지 못했어요.")));
+    console.info("손 인식:", await Promise.race([ask({ load: 1 }, await createImageBitmap(v)), broken]));
+    navigator.wakeLock?.request("screen").catch(() => {});
+    music = band(ac, () => strokes, n => { queue.push(n); queue.sort((a, b) => a.t - b.t); }); music.start(TUNES[tune]); credit = performance.now() + 3500;
+    choose("piano"); $("#intro").remove(); document.querySelectorAll("nav").forEach(n => n.classList.add("on")); requestAnimationFrame(frame);
+  } catch (e) { worker?.terminate(); v.srcObject?.getTracks().forEach(t => t.stop()); msg.textContent = e.name === "NotAllowedError" ? "카메라 권한이 필요해요." : e.message; $("#go").disabled = false; $("#go").textContent = "다시 시도"; }
+};
+document.addEventListener("visibilitychange", () => { if (music) document.hidden ? ac.suspend() : ac.resume(); });
+if (debug) window.__d = { hand, get s() { return { strokes, now, mode, joints, pinch, box, fps, sparks: sparks.length, shape: joints && shape(joints), pos: music?.position }; }, set strokes(s) { strokes = s; stale = true; }, get ac() { return ac; } };
+</script></body></html>

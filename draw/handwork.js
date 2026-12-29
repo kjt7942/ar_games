@@ -1,0 +1,28 @@
+// 손 인식 전용 Worker (posework.js와 같은 방식). 손 하나의 관절 21개를 돌려준다
+const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+let lm, stamp = 0;
+const detect = (m, img) => m.detectForVideo(img, stamp = Math.max(stamp + 1, performance.now())).landmarks[0] ?? null;
+
+async function load(img) {
+  const { FilesetResolver, HandLandmarker } = await import(CDN + "/vision_bundle.mjs");
+  const files = await FilesetResolver.forVisionTasks(CDN + "/wasm");
+  const make = async delegate => {
+    const m = await HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: "VIDEO", numHands: 1, minHandDetectionConfidence: .4, minHandPresenceConfidence: .4, minTrackingConfidence: .4, ...(delegate === "GPU" && { canvas: new OffscreenCanvas(1, 1) }) });
+    for (let i = 0; i < 3; i++) detect(m, img);
+    const ms = Array.from({ length: 6 }, () => { const t = performance.now(); detect(m, img); return performance.now() - t; }).sort((a, b) => a - b)[3];
+    return { m, ms, name: delegate };
+  };
+  let best = await make("GPU").catch(() => make("CPU"));
+  if (best.name === "GPU" && best.ms > 35) {
+    const cpu = await make("CPU").catch(() => null);
+    if (cpu) { const win = cpu.ms < best.ms; (win ? best : cpu).m.close(); if (win) best = cpu; }
+  }
+  lm = best.m;
+  return `${best.name} ${best.ms.toFixed(0)}ms`;
+}
+onmessage = async ({ data: { load: first, img }, ports: [port] }) => {
+  try { port.postMessage({ r: first ? await load(img) : detect(lm, img) }); }
+  catch (e) { port.postMessage({ err: e.message || String(e) }); }
+  finally { img?.close(); }
+};
