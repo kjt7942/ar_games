@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-mugung.webp"><title>무궁화 꽃이 피었습니다</title></head><body>
+<script type="module">
+import { run, beep, label, reduced } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+const TIME = 60, TIME2 = 90, PENALTY = 15;
+const GRACE = 800;      // 돌아본 뒤 이만큼은 봐준다 (화면 지연 + 반응 시간)
+const SLACK = .28;      // 어깨너비의 이 비율보다 많이 움직이면 걸린다 (손은 떨림이 커서 1.4배)
+const CHANT = [..."무궁화꽃이피었습니다"], GAP = [0, 0, 0, .6, .6, 1.2, 1.2, 1.2, 1.2, 1.2];
+const NOTE = [440, 440, 392, 440, 523, 440, 392, 440, 392, 330];
+const JOINTS = [0, 11, 12, 13, 14, 15, 16, 25, 26], INK = ["#3aa0ff", "#ff5fa8"];
+const back = picture("kko-back"), front = picture("kko-proud"), point = picture("kko-point"), shock = picture("kko-run");
+let n, t0, phase, from, until, curve, said, prog, who, caught, over, round;
+const scale = p => Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), p[23].v > .5 ? ((p[23].y + p[24].y) / 2 - (p[11].y + p[12].y) / 2) * .65 : 0, 1);
+
+function chant(now) {   // 외치는 길이와 빠르기가 매번 달라서 언제 돌아볼지 짐작하기 어렵다
+  phase = "go"; from = now; said = 0; round++;
+  until = now + Math.max(1500, 4300 - round * 260) * (.65 + Math.random() * .6);
+  curve = .6 + Math.random() * 1.1;
+}
+function watch(now) {
+  phase = "watch"; from = now; until = now + GRACE + 1300 + Math.random() * 1500;
+  who.forEach(w => { w.anchor = null; w.strike = 0; w.safe = 0; });
+  beep([196, 147], .13, "sawtooth", .22);
+}
+// 새로 인식된 장면마다 한 번: 뛰는 동안은 움직인 만큼 채우고, 보는 동안은 처음 자세에서 벗어났는지 본다
+function judge(w, i, p, seen, now, W, H) {
+  const u = scale(p), old = w.p, dt = (seen - w.seen) / 1000; w.p = p; w.seen = seen;
+  if (!old || dt <= 0 || dt > .5) return;
+  if (phase === "go") {
+    const ok = JOINTS.filter(k => p[k].v > .5 && old[k].v > .5);
+    const speed = ok.reduce((s, k) => s + Math.hypot(p[k].x - old[k].x, p[k].y - old[k].y), 0) / (ok.length || 1) / u / dt;
+    w.power += (Math.min(1, Math.max(0, speed - .25) / 1.5) - w.power) * Math.min(1, dt * 6);
+    prog[i] = Math.min(100, prog[i] + w.power * dt * 6);
+    return;
+  }
+  w.power = 0;
+  if (seen < from + GRACE || seen < w.safe) return;
+  if (!w.anchor) { w.anchor = p.map(q => ({ ...q })); return; }
+  let worst = 0, at = null;
+  for (const k of JOINTS) {
+    if (p[k].v < .6 || w.anchor[k].v < .6) continue;
+    const d = Math.hypot(p[k].x - w.anchor[k].x, p[k].y - w.anchor[k].y) / u / (k === 15 || k === 16 ? 1.4 : 1);
+    if (d > worst) { worst = d; at = k; }
+    // 천천히 기우는 것은 봐준다
+    w.anchor[k].x += (p[k].x - w.anchor[k].x) * dt * .15; w.anchor[k].y += (p[k].y - w.anchor[k].y) * dt * .15;
+  }
+  w.strike = worst > SLACK ? w.strike + 1 : 0;
+  if (w.strike < 2) return;      // 한 장면만 튄 것은 인식 오류로 본다
+  prog[i] = Math.max(0, prog[i] - PENALTY);
+  Object.assign(w, { strike: 0, anchor: null, safe: seen + 1100 });
+  caught = { i, t: now, x: p[at].x, y: p[at].y, u };
+  beep([220, 160, 110], .11, "sawtooth", .28);
+  fx.hit({ x: p[at].x, y: p[at].y, W, H, r: u * .5, color: "red", big: false, bomb: true, now });
+}
+function gauge(g, x, y, w, v, ink) {
+  const h = w * .15, bar = (dx, len, c, pad = 0) => { g.fillStyle = c; g.beginPath(); g.roundRect(x - w / 2 - pad + dx, y - h / 2 - pad, len + pad * 2, h + pad * 2, h); g.fill(); };
+  bar(0, w, "#10195c", h * .22); bar(0, w, "#ffffff40");
+  if (v > 0) { bar(0, Math.max(h, w * v / 100), ink); g.fillStyle = "#ffffff70"; g.beginPath(); g.roundRect(x - w / 2 + h * .4, y - h * .32, Math.max(1, w * v / 100 - h * .8), h * .2, h); g.fill(); }
+  label(g, Math.floor(v) + "%", x, y + h * .04, h * .82);
+}
+run({
+  scene: "mugung", title: "무궁화 꽃",
+  help: "꼬꼬가 <b>돌아보면 멈춰요!</b>",
+  tips: [["star", "뛰면 차요"], ["clock", "보면 멈춤"], ["r3d/bomb", "걸리면 -15%"]],
+  start(p, now) {
+    n = p; t0 = now; round = 0; prog = Array(p).fill(0); caught = over = null;
+    who = Array.from({ length: p }, () => ({ p: null, seen: 0, power: 0, strike: 0, safe: 0, x: null, y: 0 }));
+    chant(now);
+  },
+  draw(g, W, H, slots, now, dt, lag) {
+    const limit = n === 1 ? TIME : TIME2, el = (now - t0) / 1000, U = Math.min(W, H), lane = W / n, seen = performance.now() - lag;
+    if (!over) {
+      slots.forEach((p, i) => { if (p && p !== who[i].p) judge(who[i], i, p, seen, now, W, H); });
+      const top = Math.max(...prog);
+      if (top >= 100 || el >= limit) {
+        over = { t: now, sec: Math.ceil(el), win: prog.filter(v => v === top).length > 1 ? -1 : prog.indexOf(top), done: top >= 100 };
+        beep(over.done ? [659, 784, 988, 1319] : [330, 262, 196], .12, "triangle", .25);
+        if (over.done) for (const [i, p] of slots.entries()) if (p && prog[i] >= 100) fx.hit({ x: p[0].x, y: p[0].y, W, H, r: U * .08, color: "gold", big: true, now });
+      } else if (now >= until) phase === "go" ? watch(now) : chant(now);
+    } else if (now - over.t > 1600) {
+      if (n === 1) return over.done ? { title: "성공!", points: over.sec + "초", stars: over.sec <= 50 ? 3 : 2 } : { title: "시간 끝!", points: Math.floor(prog[0]) + "%", stars: 1 };
+      return { title: over.win < 0 ? "무승부!" : over.win ? "오른쪽 승리!" : "왼쪽 승리!", points: prog.map(v => Math.floor(v) + "%").join(" : "), stars: 3 };
+    }
+    const looking = phase === "watch" && !over, age = now - from, hit = caught && now - caught.t < 1000 ? caught : null;
+    // 초록 = 뛰기, 빨강 = 멈추기
+    if (!over) { g.fillStyle = looking ? "#ff183c30" : "#2fe08a14"; g.fillRect(0, 0, W, H); }
+    if (n === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
+    // 술래: 2인은 가운데 위, 1인은 오른쪽 옆 (얼굴을 가리지 않게)
+    const size = n === 1 ? Math.min(H * .5, W * .3) : Math.min(H * .34, W * .24), kx = n === 1 ? W - size * .52 : W / 2, ky = n === 1 ? H * .43 : H * .13 + size / 2;
+    if (looking) {   // 탐조등이 훑고, 걸린 사람을 비춘다
+      const sweep = reduced.matches ? 0 : Math.sin(age / 420) * .5, tx = hit ? hit.x : n === 1 ? W * (.42 + sweep * .5) : W * (.5 + sweep * .8);
+      const l = g.createLinearGradient(kx, ky, tx, H); l.addColorStop(0, "#fff27acc"); l.addColorStop(1, "#fff27a18");
+      g.fillStyle = l; g.beginPath(); g.moveTo(kx - size * .08, ky - size * .2); g.lineTo(kx + size * .08, ky - size * .2); g.lineTo(tx + U * .2, H); g.lineTo(tx - U * .2, H); g.fill();
+    }
+    const turn = reduced.matches ? 1 : Math.min(1, age / 220), face = looking === turn > .5;
+    g.save(); g.translate(kx, ky); g.scale(Math.max(.08, Math.abs(Math.cos(turn * Math.PI))) * (hit && hit.x > kx ? -1 : 1), 1);
+    if (!looking && !over && !reduced.matches) g.rotate(Math.sin(now / 170) * .03);
+    (over ? shock : face ? hit ? point : front : back)(g, 0, 0, 0, size); g.restore();
+    slots.forEach((p, i) => {
+      const w = who[i], cx = (i + .5) * lane;
+      if (looking) {   // 걸리면 그 사람 칸이 빨갛게, 잘 버티면 초록 테두리
+        const bad = hit?.i === i; g.lineWidth = U * .018; g.strokeStyle = bad ? "#ff2a3d" : age > GRACE ? "#6dff8a" : "#ffe83d";
+        g.strokeRect(i * lane + g.lineWidth, g.lineWidth, lane - g.lineWidth * 2, H - g.lineWidth * 2);
+      }
+      if (!p) return label(g, "화면 안으로 들어와 주세요", cx, H * .5, Math.min(U * .06, lane * .07));
+      const len = Math.min(lane * .42, U * .42), tx = Math.max(i * lane + len * .6, Math.min((i + 1) * lane - len * .6, p[0].x)), ty = Math.max(H * .2, p[0].y - scale(p) * 1.15), k = Math.min(1, dt * 8);
+      w.x = w.x === null ? tx : w.x + (tx - w.x) * k; w.y = w.y ? w.y + (ty - w.y) * k : ty;
+      gauge(g, w.x, w.y, len, prog[i], INK[i]);
+    });
+    if (hit) {   // 어디를 움직였는지 짚어 준다
+      g.lineWidth = U * .012; g.strokeStyle = "#ff2a3d"; g.beginPath(); g.arc(hit.x, hit.y, hit.u * (.45 + .1 * Math.sin(now / 60)), 0, 7); g.stroke();
+      label(g, "움직였다! -" + PENALTY + "%", (hit.i + .5) * lane, H * .62, Math.min(U * .1, lane * .1), "#ff5a6c");
+    }
+    if (over) label(g, over.win < 0 ? "무승부!" : n === 1 ? over.done ? "성공!" : "시간 끝!" : over.win ? "오른쪽 승리!" : "왼쪽 승리!", W / 2, H * .55, U * .16, "#ffe83d");
+    else if (looking) {
+      if (!hit) label(g, "멈춰!", W / 2, H * .84, U * .15 * (1 + (reduced.matches ? 0 : .35 * Math.max(0, 1 - age / 250))), "#ff4a5c");
+      if (age > GRACE && Math.floor(age / 600) !== Math.floor((age - dt * 1000) / 600)) beep([70, 55], .07, "sine", .4);   // 두근두근
+    } else {
+      const z = Math.min(U * .09, W * .062), k = Math.min(CHANT.length, Math.floor(Math.pow(Math.min(1, age / (until - from)), curve) * CHANT.length) + 1);
+      if (k > said) { said = k; beep(NOTE[k - 1], .16, "triangle", .26); }
+      CHANT.forEach((ch, j) => label(g, ch, W / 2 + (j - 4.5 + GAP[j] - .6) * z * 1.02, H * .86, z * (j === k - 1 ? 1.3 : 1), j < k ? "#ffe83d" : "#ffffff70"));
+    }
+    scoreboard(prog.map(v => Math.floor(v) + "%"), Math.max(0, Math.ceil(limit - (over ? over.sec : el))) + "초", !over && limit - el <= 10);
+  }
+});
+</script></body></html>

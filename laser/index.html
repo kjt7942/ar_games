@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-laser.webp"><title>레이저 피하기</title></head><body>
+<script type="module">
+import { run, beep, label, reduced } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+const MAX = 180, FIRE = 450, HEARTS = 3;
+const SAY = { duck: "숙여!", side: "옆으로!", jump: "점프!", both: "숙이고 옆으로!" };
+const bird = picture("chicken"), brick = picture("brick");
+let n, men, shot, next, clock, last, over, count;
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+// 편하게 섰을 때의 얼굴 높이(rest)와 몸통 길이(T). 숙인 동안 기준이 따라 내려가지 않게 내려갈 때는 천천히 바꾼다
+function measure(m, p, dt) {
+  const s = mid(p[11], p[12]), h = mid(p[23], p[24]), w = Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
+  const T = p[23].v > .5 ? Math.max(h.y - s.y, w * 1.1) : w * 1.5;
+  if (!m.T) Object.assign(m, { T, rest: p[0].y });
+  m.T += (T - m.T) * Math.min(1, dt * .6);
+  const d = p[0].y - m.rest;
+  m.rest += d * Math.min(1, dt * (Math.abs(d) < m.T * .15 ? 1.5 : d < 0 ? .5 : .12));
+  m.x = s.x; m.y = p[0].y;
+}
+function launch(now, W, H) {
+  // 앉기와 옆걸음이 기본, 점프는 15초 뒤부터 가끔. 같은 것이 세 번 이어지지 않게
+  const r = Math.random(); let kind = clock > 15 && r < .12 ? "jump" : r < .56 ? "duck" : "side";
+  if (last[0] === kind && (kind === "jump" || last[1] === kind)) kind = kind === "duck" ? "side" : "duck";
+  last = [kind, last[0]]; count++;
+  if (clock > 30 && kind !== "jump" && Math.random() < .3) kind = "both";   // 30초 뒤부터는 가끔 두 줄이 겹친다
+  const warn = Math.max(750, 1500 - clock * 12) + (kind === "jump" || kind === "both" ? 350 : 0), dir = Math.random() < .5 ? -1 : 1;
+  shot = { kind, t: now, fire: now + warn, warn, dir, lanes: men.map((m, i) => m.hp > 0 && m.T ? { x: m.x, rest: m.rest, T: m.T, seen: 0, bad: 0, up: false } : null) };
+  beep(kind === "jump" ? [392, 523] : kind !== "side" ? [523, 392] : [440, 440], .08, "square", .1);
+}
+// 카메라에 찍힌 시각(seen)을 기준으로, 쏘는 동안의 장면만 채점한다
+function check(l, m, seen) {
+  const a = seen - shot.fire;
+  if (shot.kind === "jump") { if (Math.abs(a) < 380) { l.seen++; if (m.y < l.rest - l.T * .1) l.up = true; } return; }
+  if (a < 150 || a > FIRE) return;
+  l.seen++;
+  if (shot.kind !== "side" && m.y < l.rest + l.T * .36 || shot.kind !== "duck" && Math.abs(m.x - l.x) < l.T * .68) l.bad++;
+}
+function beam(g, x0, y0, x1, y1, w, hot, t) {
+  g.save(); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1);
+  if (hot) for (const [k, c, a] of [[1.35, "#ff2a3d", .35], [1, "#ff3d5e", .9], [.6, "#ffb3c0", 1], [.28, "#fff", 1]]) { g.globalAlpha = a; g.lineWidth = w * k * (reduced.matches ? 1 : 1 + .06 * Math.sin(t / 16)); g.strokeStyle = c; g.stroke(); }
+  else {
+    g.globalAlpha = reduced.matches ? .25 : .2 + .12 * Math.sin(t / 45); g.lineWidth = w; g.strokeStyle = "#ff2a3d"; g.stroke();
+    g.globalAlpha = 1; g.lineWidth = w * .1; g.setLineDash([w * .35, w * .25]); g.lineDashOffset = reduced.matches ? 0 : -t / 14; g.stroke();
+  }
+  g.restore();
+}
+run({
+  scene: "laser", track: "balloon", bpm: 136, duration: MAX,
+  title: "레이저 피하기",
+  help: "빨간 선이 보이면 <b>피해요!</b>",
+  tips: [["chicken", "숙이기"], ["hand", "옆걸음"], ["brick", "점프"]],
+  start(p, now) { n = p; men = Array.from({ length: p }, () => ({ hp: HEARTS, time: 0, T: 0, pop: null })); shot = over = null; next = now + 1500; clock = count = 0; last = []; },
+  draw(g, W, H, slots, now, dt, lag) {
+    const lane = W / n, U = Math.min(W, H), seen = performance.now() - lag, alive = men.filter(m => m.hp > 0);
+    slots.forEach((p, i) => { const m = men[i]; m.on = !!p; if (p) measure(m, p, dt); if (p && p !== m.p) { m.p = p; if (shot?.lanes[i] && !shot.done) check(shot.lanes[i], m, seen); } });
+    const all = alive.length && alive.every(m => m.on);
+    // 사람이 화면에서 사라지면 시간도 새 레이저도 멈춘다
+    if (!over && (all || shot)) { clock += dt; alive.forEach(m => m.time += dt); }
+    if (!over && !shot && all && now > next) launch(now, W, H);
+    if (shot && !shot.done && (seen > shot.fire + FIRE || now > shot.fire + 1100)) {
+      shot.done = now;
+      shot.lanes.forEach((l, i) => {
+        if (!l || !l.seen) return;
+        const m = men[i], hurt = shot.kind === "jump" ? !l.up : l.bad / l.seen > .5;
+        m.pop = { t: now, hurt };
+        if (!hurt) return;
+        m.hp--; beep([180, 110], .14, "sawtooth", .28);
+        fx.hit({ x: m.x, y: m.y + m.T, W, H, r: m.T * .4, color: "red", big: false, bomb: true, now });
+      });
+      if (men.some(m => m.pop?.t === now && !m.pop.hurt)) beep([784, 1047], .06, "triangle", .2);
+      if (men.some(m => m.hp <= 0) || clock > MAX) over = { t: now };   // 1인은 하트가 다 떨어지면, 2인은 한 명이 떨어지면 끝
+    }
+    if (shot?.done && now > Math.max(shot.done, shot.fire + FIRE)) { shot = null; next = now + Math.max(200, 700 - clock * 6); }
+    if (over && now - over.t > 1300) {
+      const s = men.map(m => Math.floor(m.time));
+      if (n === 1) return { title: "버틴 시간", points: s[0] + "초", stars: s[0] >= 45 ? 3 : s[0] >= 20 ? 2 : 1 };
+      const [a, b] = men.map(m => m.hp);
+      return { title: a === b ? "무승부!" : a > b ? "왼쪽 승리!" : "오른쪽 승리!", points: `♥${Math.max(0, a)} : ♥${Math.max(0, b)}`, stars: 3 };
+    }
+    if (n === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
+    if (shot) shot.lanes.forEach((l, i) => {
+      if (!l) return;
+      const hot = now >= shot.fire && now < shot.fire + FIRE, wait = now < shot.fire, x0 = i * lane, z = Math.min(U * .2, lane * .24) * (hot && !reduced.matches ? 1.15 : 1);
+      g.save(); g.beginPath(); g.rect(x0, 0, lane, H); g.clip();
+      if (shot.kind !== "jump" && (hot || wait)) {
+       if (shot.kind !== "side") {
+        const y = l.rest - l.T * .05; beam(g, x0 + z * .5, y, x0 + lane - z * .5, y, l.T * .36, hot, now);
+        bird(g, x0 + z * .5, y, 0, z); g.save(); g.translate(x0 + lane - z * .5, y); g.scale(-1, 1); bird(g, 0, 0, 0, z); g.restore();
+       }
+       if (shot.kind !== "duck") {
+        beam(g, l.x, z * .8, l.x, H, l.T * 1.15, hot, now); bird(g, l.x, H * .11 + z * .4, 0, z);
+       }
+      } else if (shot.kind === "jump") {   // 벽돌이 바닥을 굴러와 fire 순간에 발밑을 지난다
+        const u = (now - shot.fire) / 900, floor = Math.min(H * .93, l.rest + l.T * 2.85), x = l.x + u * lane * .75 * shot.dir, s = l.T * .75;
+        g.save(); g.translate(x, floor); if (!reduced.matches) g.rotate(u * 7 * shot.dir); brick(g, 0, 0, s); g.restore();
+        if (wait) for (let k = 0; k < 3; k++) { const ax = l.x - shot.dir * (s * (1.1 + k * .55)); g.globalAlpha = .4 + .6 * (Math.floor(now / 110) % 3 === 2 - k); g.fillStyle = "#ff2a3d"; g.beginPath(); g.moveTo(ax + shot.dir * s * .22, floor); g.lineTo(ax - shot.dir * s * .16, floor - s * .22); g.lineTo(ax - shot.dir * s * .16, floor + s * .22); g.fill(); g.globalAlpha = 1; }
+      }
+      g.restore();
+      if (wait) label(g, SAY[shot.kind], x0 + lane / 2, H * .8, Math.min(U * .15, lane * (shot.kind === "both" ? .11 : .17)) * (1 + (reduced.matches ? 0 : .3 * Math.max(0, 1 - (now - shot.t) / 160))), "#ffe83d");
+    });
+    men.forEach((m, i) => {
+      const cx = (i + .5) * lane;
+      if (m.hp > 0 && !m.on) label(g, "화면 안으로 들어와 주세요", cx, H * .5, Math.min(U * .06, lane * .07));
+      if (m.hp <= 0) label(g, "아웃!", cx, H * .5, Math.min(U * .15, lane * .17), "#ff5a6c");
+      const a = m.pop ? (now - m.pop.t) / 750 : 1; if (a >= 1) return;
+      if (m.pop.hurt) { g.fillStyle = `rgba(255,24,60,${.4 * (1 - a)})`; g.fillRect(i * lane, 0, lane, H); }
+      if (m.hp > 0) label(g, m.pop.hurt ? "앗!" : "피했다!", cx, H * (.3 - a * .05), Math.min(U * .11, lane * .12), m.pop.hurt ? "#ff5a6c" : "#9dffb0");
+    });
+    if (!shot && !over && count === 0) label(g, "빨간 선이 나오면 피하세요", W / 2, H * .8, U * .07);
+    scoreboard(men.map(m => "♥".repeat(Math.max(0, m.hp)) + "♡".repeat(HEARTS - Math.max(0, m.hp))), Math.floor(clock) + "초", false);
+  }
+});
+</script></body></html>

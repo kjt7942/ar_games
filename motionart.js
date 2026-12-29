@@ -570,7 +570,7 @@ export const stage = {
       </div>
       <button id="quit" aria-label="그만하기">${img("quit")}</button>
       <div id="menu">
-        ${img(scene + "-king","king")}${img(edge[2] || "brick","fore")}${img(edge[0] || "brick","fore right")}
+        ${img(scene + "-king","king")}${img(edge[2] || (scene === "mugung" ? "star" : "brick"),"fore")}${img(edge[0] || (scene === "mugung" ? "star" : "brick"),"fore right")}
         <a href="../" class="home" aria-label="AR 게임즈">${img("home")}</a>
         <div class="picker">
           <h1 aria-label="${game.title}"><canvas width="1200" height="292" aria-hidden="true"></canvas></h1>
@@ -623,7 +623,7 @@ export const stage = {
     menu.querySelector(".tally").classList.toggle("long", text.points.length > 7);
     const best = Math.max(...text.points.match(/[0-9]+/g).map(Number));
     const target = { wallfit: 60, balloon: 30, fruit: 30 }[scene];
-    const stars = best >= target ? 3 : best >= target / 2 ? 2 : 1;
+    const stars = text.stars ?? (best >= target ? 3 : best >= target / 2 ? 2 : 1);   // 새 게임은 별 개수를 직접 정한다
     const rank = menu.querySelector(".rank");
     rank.setAttribute("aria-label", "별 3개 중 " + stars + "개");
     [...rank.children].forEach((el,i) => el.classList.toggle("empty", i >= stars));
@@ -668,7 +668,7 @@ export function scoreboard(score, clock, urgent, combo = []) {
   }
   fx.setCombo(combo);
   score.forEach((s,i) => {
-    update(points[i], s + "점");
+    update(points[i], typeof s === "string" ? s : s + "점");
     const v = combo[i]; update(streaks[i], v >= 5 ? `${v}연속 ×2` : "");
   });
   update(time, clock); time.classList.toggle("urgent", urgent);

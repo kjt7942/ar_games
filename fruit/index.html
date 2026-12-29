@@ -4,8 +4,8 @@
 <script type="module">
 import { run, beep, label, versus, reduced } from "../motionkit.js";
 import { picture, scoreboard, sheet, lettering, fx } from "../motionart.js";
-const TIME = 40, WARN = .5, FRUIT = ["apple", "orange", "grapes", "berry", "banana", "peach"], BOMB = "r3d/bomb";
-let n, t0, items, next, score, combo, pops, face, flying, splats, kick;
+const TIME = 40, WARN = .5, GAP = .3, FRUIT = ["apple", "orange", "grapes", "berry", "banana", "peach"], BOMB = "r3d/bomb";
+let n, t0, items, next, score, combo, pops, face, flying, splats, kick, spot;
 const icons = new Map([...FRUIT, "star", BOMB].map(kind => [kind, picture(kind)]));
 const JUICE = { apple: "red", orange: "orange", grapes: "violet", berry: "pink", banana: "gold", peach: "pink", star: "gold", [BOMB]: "bomb" };
 const DROP = { red: "#ff3b4e", orange: "#ff9a24", violet: "#a24bff", pink: "#ff5f9e", gold: "#ffd93b" };
@@ -18,22 +18,28 @@ const sun = paint(512, 512, g => {
   g.fillStyle = l; g.translate(256, 256);
   for (let k = 0; k < 12; k++) { g.rotate(Math.PI / 6); g.beginPath(); g.moveTo(0, 0); g.lineTo(-34, -256); g.lineTo(34, -256); g.fill(); }
 });
-// 바구니는 1인 셋, 2인은 한 사람에 둘
-const pots = i => { const k = n === 1 ? 3 : 2; return Array.from({ length: k }, (_, j) => (i + (j + .5) / k)); };
+// 바구니는 한 사람에 셋
+const pots = i => [1, 3, 5].map(k => i + k / 6);
 // 솟는 길: T초 뒤 얼굴 높이(ty)에서 잠깐 멈췄다가 다시 떨어진다
-const at = (o, a, H) => { const u = a / o.T; return { x: o.x0 + (o.x1 - o.x0) * Math.min(u, 1.5), y: o.ty + (H * .93 - o.ty) * (u - 1) ** 2 }; };
+const at = (o, a, H) => { const u = a / o.T; return { x: o.x0 + (o.x1 - o.x0) * Math.min(u, 1.1), y: o.ty + (H * .93 - o.ty) * (u - 1) ** 2 }; };
+// 떨어질 자리는 칸 너비를 0~1로 본 값(u). 2인 대결은 양쪽 자리가 같아서 공평하다
 function launch(W, H, S, el, now) {
-  // 2인 대결은 양쪽에 같은 것을 같은 거리로 쏘아 공평하게. 지금 선 자리에서 옆으로 두어 걸음 안에 떨어진다
-  const lane = W / n, r = Math.random(), kind = r < .14 ? BOMB : r < .23 ? "star" : FRUIT[Math.floor(Math.random() * FRUIT.length)];
-  const step = (Math.random() < .5 ? -1 : 1) * (.08 + Math.random() * .24), up = (Math.random() - .5) * S * .7, T = 1.25 - el * .009;
-  const shots = [{ kind, step }];
-  if (el > 12 && kind !== BOMB && Math.random() < .35) shots.push({ kind: BOMB, step: -step });   // 익숙해지면 반대쪽에 폭탄이 함께 솟는다
-  for (let i = 0; i < n; i++) for (const s of shots) {
-    const lo = i * lane + S * 1.2, hi = (i + 1) * lane - S * 1.2, from = face[i]?.x ?? (i + .5) * lane;
-    let x1 = from + s.step * lane; if (x1 < lo || x1 > hi) x1 = from - s.step * lane;
-    x1 = Math.max(lo, Math.min(hi, x1));
-    const x0 = pots(i).map(p => p * lane).sort((a, b) => Math.abs(a - x1) - Math.abs(b - x1))[0];
-    items.push({ i, kind: s.kind, x0, x1, ty: Math.max(H * .2, Math.min(H * .62, (face[i]?.rest ?? H * .35) + up)), T, t: now + WARN * 1000 });
+  const lane = W / n, up = (Math.random() - .5) * S * .7, T = 1.25 - el * .009, old = spot, live = items.find(o => o.kind === BOMB);
+  // 과일은 늘 앞 과일에서 멀리(칸의 34~56%) 떨어뜨려 크게 움직이게 하고, 아직 떠 있는 폭탄과는 떼어 놓는다
+  const free = Array.from({ length: 101 }, (_, k) => k / 100).filter(u => Math.abs(u - old) > .34 && Math.abs(u - old) < .56 && !(live && Math.abs(u - live.u) < GAP));
+  spot = free[Math.floor(Math.random() * free.length)];
+  const shots = [{ u: spot, kind: Math.random() < .1 ? "star" : FRUIT[Math.floor(Math.random() * FRUIT.length)] }];
+  // 폭탄은 양 끝에만, 그것도 떠 있는 과일과 지나갈 길에서 떨어진 자리일 때만 함께 솟는다
+  const busy = [old, spot, ...items.map(o => o.u)], end = Math.min(...busy) >= GAP ? 0 : Math.max(...busy) <= 1 - GAP ? 1 : null;
+  if (!live && end !== null && Math.random() < (el > 12 ? .7 : .35)) shots.unshift({ u: end, kind: BOMB });
+  for (let i = 0; i < n; i++) {
+    const lo = i * lane + S * 1.2, wide = lane - S * 2.4, ty = Math.max(H * .2, Math.min(H * .62, (face[i]?.rest ?? H * .35) + up));
+    let taken = items.find(o => o.i === i && o.kind === BOMB)?.x0;   // 폭탄이 나온 바구니에서는 과일을 쏘지 않는다
+    for (const { u, kind } of shots) {
+      const x1 = lo + u * wide, x0 = pots(i).map(p => p * lane).filter(x => x !== taken).sort((a, b) => Math.abs(a - x1) - Math.abs(b - x1))[0];
+      if (kind === BOMB) taken = x0;
+      items.push({ i, u, kind, x0, x1, ty, T, t: now + WARN * 1000 });
+    }
   }
 }
 function dotted(g, o, a, S, H) {   // 갈 길은 점으로, 도착할 자리는 점선 동그라미로 미리 보여 준다
@@ -63,7 +69,7 @@ run({
   title: "과일 분수",
   help: "<b>40초</b> 동안 얼굴로 냠냠!",
   tips: [["star","별 +5"],[BOMB,"폭탄 -3"],["apple","5연속 2배"]],
-  start(p, now) { n = p; t0 = now; items = []; next = now + 600; score = Array(p).fill(0); combo = Array(p).fill(0); pops = []; face = Array(p).fill(null); flying = []; splats = []; kick = {}; },
+  start(p, now) { n = p; t0 = now; items = []; next = now + 600; score = Array(p).fill(0); combo = Array(p).fill(0); pops = []; face = Array(p).fill(null); flying = []; splats = []; kick = {}; spot = .5; },
   draw(g, W, H, slots, now, dt) {
     const el = (now - t0) / 1000, lane = W / n, S = Math.min(lane, H) * .13;
     if (el > TIME) return versus(score);
@@ -75,7 +81,7 @@ run({
       face[i] = { on: true, x: (p[9].x + p[10].x) / 2, y, w, rest: old ? old.rest + (y - old.rest) * Math.min(1, dt * .5) : y, a: Math.atan2(p[7].y - p[8].y, p[7].x - p[8].x), look: 0 };
       if (Math.abs(face[i].a) > .7) face[i].a = 0;
     });
-    if (now > next) { next = now + 1250 - el * 13; launch(W, H, S, el, now); }
+    if (now > next) { next = now + 1300 - el * 9; launch(W, H, S, el, now); }
     for (const o of items) {
       const a = (now - o.t) / 1000, f = face[o.i]; if (a < 0) continue;
       if (!o.shot) { o.shot = true; kick[o.x0] = now; beep(o.kind === BOMB ? [130, 100] : [330, 520], .05, "sine", .16); }

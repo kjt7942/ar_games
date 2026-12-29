@@ -97,13 +97,13 @@
   const buttons = () => {
     const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu");
     if (f && (!menu || "loading" in menu.dataset)) return [];
-    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll("main button"))].filter(b => b.getClientRects().length);
+    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main button"))].filter(b => b.getClientRects().length);
   };
   // 버튼 둘레까지 넓혀서 가장 가까운 것을 고른다. 고르던 버튼은 조금 우대해 경계에서 깜빡이지 않게 한다
   function under(list) {
     let best = null, near = Infinity;
     for (const b of list) {
-      const r = b.getBoundingClientRect(), pad = Math.min(r.width, r.height) * .6;
+      const r = b.getBoundingClientRect(), s = Math.min(r.width, r.height), pad = Math.max(innerHeight * .01, Math.min(s * .6, innerHeight * .28 - s));   // 이미 큰 카드는 넓히지 않아 사이에 쉴 틈을 둔다
       if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) continue;
       const d = Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) * (b === hot ? .8 : 1);
       if (d < near) { near = d; best = b; }
@@ -114,7 +114,7 @@
     if (b === hot) return;
     if (hot) hot.style.scale = hot.style.filter = "";
     hot = b; since = now;
-    if (b) { b.style.scale = "1.08"; b.style.filter = "brightness(1.15)"; }
+    if (b) { b.style.scale = "1.05"; b.style.filter = "brightness(1.15)"; }
   }
   async function look() {
     pending = true;
@@ -126,7 +126,7 @@
     requestAnimationFrame(frame);
     const list = buttons(), dt = Math.min(now - prev, 100); prev = now;
     const ready = list.length > 0 && loaded && video.readyState > 1;
-    if (list[0] !== screen) { screen = list[0]; calm = now + GRACE; aim = null; pick(null, now); }
+    if (list.at(-1) !== screen) { screen = list.at(-1); calm = now + GRACE; aim = null; pick(null, now); }
     box.hidden = !list.length; cursor.hidden = !ready || !aim;
     if (!ready) return pick(null, now);
     if (seeing !== 2) see(2).catch(e => console.error(e));   // 고르는 화면에서는 항상 두 명까지 본다
