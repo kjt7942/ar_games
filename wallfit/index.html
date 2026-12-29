@@ -3,6 +3,7 @@
 <link rel="icon" href="../img/ar/tab-wallfit.webp"><title>벽 통과하기</title></head><body>
 <script type="module">
 import { run, soundtrack, label, versus, reduced } from "../motionkit.js";
+import { pickSong } from "../songs.js";
 import { picture, sheet, lettering, scoreboard, fx } from "../motionart.js";
 // 자세: [화면 왼팔 위/아래, 오른팔 위/아래, 왼다리 허벅지/종아리, 오른다리 허벅지/종아리] 각도(0=아래, 90=바깥 수평, 180=위, 음수=안쪽)
 const POSES = [
@@ -19,7 +20,7 @@ const PLAN = [
   ...[4, 5, 6, 7].map(i => [i, 4]), ...[0, 1, 0, 1, 2, 3, 2, 3].map(i => [i, 2]),
 ];
 const sequence = PLAN.map(p => p[0]), lengths = PLAN.map(p => p[1]);
-const WALLS = sequence.length, beat = 60 / 132;
+const WALLS = sequence.length; let beat;
 const LIMBS = [[11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28]];   // 짝수 번째가 허벅지, 홀수 번째가 종아리
 let n, score, count, wall, deck, body, waitFrom, near, audio, origin, music, pending, result, combo, wallCv = document.createElement("canvas"), glowCv = document.createElement("canvas");
 const WAVES = ["#ff3d9a", "#ffe03a", "#28e0ff"], INK = ["#28e0ff", "#ff5fb0", "#ffd93b", "#7dff6a"];
@@ -285,7 +286,7 @@ run({
         seen.forEach((p, i) => label(g, close[i] ? "발까지 보이게 한 걸음 뒤로!" : p ? "몸 크기 측정 중" : "엉덩이까지 보여주세요", (i + .5) * lane, H / 2, Math.min(U * .07, lane * .075)));
         return;
       }
-      build(W, H, 0); origin = audio.currentTime + .12; music = soundtrack(audio, "wall", origin, beat, lengths.reduce((a, b) => a + b));
+      build(W, H, 0); const song = pickSong(); beat = 60 / song.bpm; origin = audio.currentTime + .12; music = soundtrack(audio, song.id, origin, beat, lengths.reduce((a, b) => a + b));
     }
     const pos = (audio.currentTime - origin) / beat;
     const grade = w => {

@@ -1,5 +1,6 @@
 // 몸동작 게임 공용 모듈: 카메라 + 자세 인식(MediaPipe) + 메뉴/소리. 영상은 기기 안에서만 처리하고 전송하지 않는다.
 import { stage, fx } from "./motionart.js";
+import { SONGS, pickSong, perform } from "./songs.js";
 
 // 흔들림 보정(One Euro 필터): 가만히 있으면 강하게 눌러 주고, 빠르게 움직이면 바로 따라간다
 export function smooth(old, p, dt, unit, base) {
@@ -31,7 +32,7 @@ export function label(g, s, x, y, size, color = "#fff", align = "center") {
   g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
 }
 
-/* game: { title, help, max(최대 인원, 기본 2), start(players, now, W, H, ac), draw(g, W, H, slots, now, dt, lag) -> 끝나면 결과 객체 }
+/* game: { title, help, max(최대 인원, 기본 2), feet(발끝까지 보여야 시작), start(players, now, W, H, ac), draw(g, W, H, slots, now, dt, lag) -> 끝나면 결과 객체 }
    slots[i] = i번 참가자의 관절 33개 [{x,y,v}] (거울 좌표, 픽셀) 또는 null */
 export function run(game) {
   // 인원은 메인 화면에서 고른다. 게임 주소로 바로 들어오면 메인으로 보낸다
@@ -40,7 +41,7 @@ export function run(game) {
   const root = parent.document, players = Math.min(game.max || 2, Math.max(1, parseInt(new URLSearchParams(location.search).get("n")) || 1));
   const $ = s => document.querySelector(s), c = $("canvas"), { motion } = parent, v = motion.video, g = c.getContext("2d");
   const menu = $("#menu"), msg = $("#msg"), quit = $("#quit");
-  let pending = false, busy = false, playing = false, people = [], seats = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, tick = 0;
+  let pending = false, busy = false, playing = false, people = [], seats = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, waiting = 0, tick = 0;
 
   async function detect(now, W, H) {
     pending = true;
@@ -89,7 +90,7 @@ export function run(game) {
       await setup();
       navigator.wakeLock?.request("screen").catch(() => {});
       stage.show(true); menu.style.display = "none"; quit.style.display = "block";
-      ready = 0; playing = "ready";
+      ready = waiting = 0; playing = "ready";
     } catch (e) {
       msg.textContent = e.name === "NotAllowedError" ? "카메라 권한이 필요해요. 주소창 왼쪽 아이콘에서 카메라를 허용해 주세요." : "시작 실패: " + e.message;
     } finally { delete menu.dataset.loading; busy = false; }
@@ -131,11 +132,13 @@ export function run(game) {
     let curSlots = null;
     if (playing === "ready") {
       if (root.fullscreenEnabled && !root.fullscreenElement) label(g, "화면을 누르면 전체 화면", W / 2, H * .88, Math.min(W, H) * .05, "#8cf");
-      const s = slots(), U = Math.min(W, H), ok = s.every(p => p && p[11].v > .5 && p[12].v > .5);
+      const s = slots(), U = Math.min(W, H); waiting ||= now;
+      // 발이 필요한 게임은 발목까지 보일 때 시작한다. 방이 좁아 15초가 지나도 안 되면 그냥 시작한다
+      const feet = p => !game.feet || now - waiting > 15000 || [27, 28].every(k => p[k].v > .4 && p[k].y < H), ok = s.every(p => p && p[11].v > .5 && p[12].v > .5 && feet(p));
       g.fillStyle = "#fff8"; for (let i = 1; i < players; i++) g.fillRect(W * i / players - 2, 0, 4, H);
       if (!ok) {
         ready = 0;
-        s.forEach((p, i) => label(g, p ? "준비 완료" : "여기에 서주세요", (i + .5) * W / players, H * .5, Math.min(U * .08, W / players * .09), p ? "#8f8" : "#fff"));
+        s.forEach((p, i) => label(g, !p ? "여기에 서주세요" : feet(p) ? "준비 완료" : "발끝까지 보이게 뒤로", (i + .5) * W / players, H * .5, Math.min(U * .08, W / players * .09), !p ? "#fff" : feet(p) ? "#8f8" : "#ffe83d"));
       } else {
         if (!ready) { ready = now; tick = 4; }
         const left = 3 - Math.floor((now - ready) / 1000);
@@ -145,7 +148,7 @@ export function run(game) {
           stage.count(g, W / 2, H / 2, U * .39, left);
         } else {
           playing = true; fx.reset(W, H, players); game.start(players, now, W, H, ac);
-          if (game.track) backing = soundtrack(ac, game.track, ac.currentTime + .05, 60 / game.bpm, game.duration * game.bpm / 60);
+          if (game.track) { const song = pickSong(); backing = soundtrack(ac, song.id, ac.currentTime + .05, 60 / song.bpm, Math.round(game.duration * song.bpm / 60)); }
         }
       }
     }
@@ -155,6 +158,7 @@ export function run(game) {
       const end = game.draw(g, W, H, curSlots, now, dt, performance.now() - (seenAt || now));
       if (end) { g.restore(); fx.clear(); beep([523, 659, 784, 1047], .14); stop(end); return; }
       fx.endWorld(g, W, H, now, dt);
+      if (credit && ac.currentTime < credit.until) label(g, "♪ " + credit.title, W * .015, H * .955, Math.min(W, H) * .042, "#fff", "left");   // 시작할 때 노래 제목
     }
     if (playing) {
       fx.endFrame(performance.now() - t0, dt);
@@ -168,7 +172,9 @@ export const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 export const versus = s => s.length === 1 ? { title: "최종 점수", points: s[0] + "점" }
   : { title: s[0] === s[1] ? "무승부!" : s[0] > s[1] ? "왼쪽 승리!" : "오른쪽 승리!", points: s.join(" : ") };
 
+let credit;
 export function soundtrack(audio, track, origin, beat, total) {
+  const song = SONGS[track]; credit = { title: song.title, until: origin + 4 };
   const fruit = track === "fruit", wall = track === "wall";
   const bus = audio.createGain(), noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * .15), audio.sampleRate);
   const limiter = audio.createDynamicsCompressor();
@@ -240,6 +246,7 @@ export function soundtrack(audio, track, origin, beat, total) {
     while (step <= total && origin + step * beat < audio.currentTime + .55) {
       const j = step++, t = origin + j * beat;
       if (t < audio.currentTime) continue;
+      if (song.style) { perform({ play, tone, duck }, song, j, t, beat, total); continue; }
       if (wall) { edm(j, t); continue; }
       play(t, "sine", 164, .32, .78, 46);
       play(t, null, 2100, .035, .24);

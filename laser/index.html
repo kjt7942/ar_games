@@ -4,7 +4,7 @@
 <script type="module">
 import { run, beep, label, reduced } from "../motionkit.js";
 import { picture, scoreboard, fx } from "../motionart.js";
-const MAX = 180, FIRE = 450, HEARTS = 3;
+const MAX = 180, FIRE = 450, FADE = 160, HEARTS = 3;
 const SAY = { duck: "숙여!", side: "옆으로!", jump: "점프!", both: "숙이고 옆으로!" };
 const bird = picture("chicken"), brick = picture("brick");
 let n, men, shot, next, clock, last, over, count;
@@ -38,17 +38,90 @@ function check(l, m, seen) {
   l.seen++;
   if (shot.kind !== "side" && m.y < l.rest + l.T * .36 || shot.kind !== "duck" && Math.abs(m.x - l.x) < l.T * .68) l.bad++;
 }
-function beam(g, x0, y0, x1, y1, w, hot, t) {
-  g.save(); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1);
-  if (hot) for (const [k, c, a] of [[1.35, "#ff2a3d", .35], [1, "#ff3d5e", .9], [.6, "#ffb3c0", 1], [.28, "#fff", 1]]) { g.globalAlpha = a; g.lineWidth = w * k * (reduced.matches ? 1 : 1 + .06 * Math.sin(t / 16)); g.strokeStyle = c; g.stroke(); }
-  else {
-    g.globalAlpha = reduced.matches ? .25 : .2 + .12 * Math.sin(t / 45); g.lineWidth = w; g.strokeStyle = "#ff2a3d"; g.stroke();
-    g.globalAlpha = 1; g.lineWidth = w * .1; g.setLineDash([w * .35, w * .25]); g.lineDashOffset = reduced.matches ? 0 : -t / 14; g.stroke();
+// ── 레이저 그림: 빛 띠와 불꽃은 한 번만 그려 두고 늘리고 겹쳐서 쓴다 ──
+const paint = (w, h, draw) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; draw(cv.getContext("2d")); return cv; };
+const band = stops => paint(4, 128, g => { const l = g.createLinearGradient(0, 0, 0, 128); for (const [at, ink] of stops) { l.addColorStop(at, ink); l.addColorStop(1 - at, ink); } g.fillStyle = l; g.fillRect(0, 0, 4, 128); });
+const HAZE = band([[0, "#ff083000"], [.22, "#ff083022"], [.5, "#ff0830b0"]]);
+const CORE = band([[0, "#ff1040ff"], [.1, "#ff2456"], [.26, "#ff5c86"], [.38, "#ffd2df"], [.44, "#ffffff"], [.5, "#ffffff"]]);
+const ZONE = band([[0, "#ff2a48"], [.06, "#ff2a48"], [.07, "#ff304c90"], [.3, "#ff304c48"], [.5, "#ff304c80"]]);
+const PLASMA = paint(512, 128, g => {   // 옆으로 이어 붙여도 이음매가 없는 플라스마 줄기
+  g.lineCap = "round"; g.shadowColor = "#ff5c9a"; g.shadowBlur = 6;
+  for (let k = 0; k < 16; k++) {
+    const y0 = 64 + (rnd(k, 1) - .5) * 92, a = 4 + rnd(k, 2) * 11, f = 1 + Math.floor(rnd(k, 3) * 4), q = rnd(k, 4) * 7;
+    g.globalAlpha = .35 + rnd(k, 5) * .5; g.lineWidth = 1 + rnd(k, 6) * 3; g.strokeStyle = k % 3 ? "#ffc2d6" : "#fff"; g.beginPath();
+    for (let x = -8; x <= 520; x += 8) g.lineTo(x, y0 + a * Math.sin(x / 512 * Math.PI * 2 * f + q));
+    g.stroke();
+  }
+});
+const FLARE = paint(256, 256, g => {
+  const l = g.createRadialGradient(128, 128, 0, 128, 128, 126); for (const [at, ink] of [[0, "#fff"], [.12, "#fff"], [.25, "#ff9db8e0"], [.5, "#ff2a5a70"], [1, "#ff083000"]]) l.addColorStop(at, ink);
+  g.fillStyle = l; g.fillRect(0, 0, 256, 256); g.translate(128, 128);
+  for (let k = 0; k < 6; k++) { g.rotate(Math.PI / 3); const r = g.createLinearGradient(0, 0, 124, 0); r.addColorStop(0, "#fff"); r.addColorStop(1, "#ff5c8600"); g.fillStyle = r; g.beginPath(); g.moveTo(0, -5); g.lineTo(k % 2 ? 124 : 84, 0); g.lineTo(0, 5); g.fill(); }
+});
+function rnd(k, s) { const v = Math.sin(k * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); }   // 시각만 알면 늘 같은 불꽃이 나오는 난수
+function flare(g, x, y, r, a, turn = 0) {
+  if (a <= .01) return;
+  g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.min(1, a); g.translate(x, y); g.rotate(turn); g.drawImage(FLARE, -r, -r, r * 2, r * 2); g.restore();
+}
+// 부딪힌 자리에서 튀는 불티 (dir 방향으로 퍼졌다가 떨어진다)
+function sparks(g, x, y, dir, spread, size, t, count) {
+  if (reduced.matches) return;
+  g.save(); g.globalCompositeOperation = "lighter"; g.lineCap = "round";
+  for (let k = 0; k < count * fx.quality; k++) {
+    const c = t / (220 + rnd(k, 1) * 260) + rnd(k, 2), u = c % 1, id = Math.floor(c), a = dir + (rnd(k, id + 3) - .5) * spread, v = size * (.8 + rnd(k, id + 9) * 1.6), e = Math.max(0, u - .09);
+    const px = q => x + Math.cos(a) * v * q, py = q => y + Math.sin(a) * v * q + size * 1.5 * q * q;
+    g.globalAlpha = 1 - u; g.strokeStyle = u < .3 ? "#fff6d0" : u < .65 ? "#ffc23d" : "#ff5a2a"; g.lineWidth = size * .055 * (1.2 - u);
+    g.beginPath(); g.moveTo(px(e), py(e)); g.lineTo(px(u), py(u)); g.stroke();
   }
   g.restore();
 }
+// 예고: 맞는 범위를 옅은 띠로 보여 주고, 화살 무늬가 흐르며, 쏠 때가 가까울수록 밝고 빠르게 깜빡인다 (u = 0~1)
+function aim(g, x0, y0, x1, y1, w, u, t) {
+  const len = Math.hypot(x1 - x0, y1 - y0), still = reduced.matches, blink = still ? .9 : .8 + .2 * Math.sin(t / (70 - 45 * u));
+  g.save(); g.translate(x0, y0); g.rotate(Math.atan2(y1 - y0, x1 - x0));
+  g.globalAlpha = (.75 + .25 * u) * blink; g.drawImage(ZONE, 0, -w / 2, len, w);
+  g.globalAlpha = .8 + .2 * u; g.lineJoin = "round"; g.beginPath();
+  const gap = Math.max(w * .8, len / 16), h = Math.min(w * .22, gap * .4);
+  for (let x = still ? 0 : t * .25 % gap; x < len - h; x += gap) { g.moveTo(x, -h); g.lineTo(x + h, 0); g.lineTo(x, h); }
+  g.strokeStyle = "#7a0018"; g.lineWidth = h * .75; g.stroke(); g.strokeStyle = "#ffd0d8"; g.lineWidth = h * .36; g.stroke();
+  g.restore();
+}
+// 발사: 붉은 안개, 흰 심, 흐르는 플라스마, 번개를 겹친다 (k = 굵기 0~1)
+function beam(g, x0, y0, x1, y1, w, k, t) {
+  const len = Math.hypot(x1 - x0, y1 - y0), still = reduced.matches, b = w * k * (still ? 1 : 1 + .05 * Math.sin(t / 13));
+  g.save(); g.translate(x0, y0); g.rotate(Math.atan2(y1 - y0, x1 - x0));
+  g.globalAlpha = k; g.drawImage(HAZE, 0, -b * 1.5, len, b * 3);
+  g.drawImage(CORE, 0, -b / 2, len, b);
+  g.globalCompositeOperation = "lighter"; g.globalAlpha = k * .6; g.drawImage(HAZE, 0, -b * 1.1, len, b * 2.2);
+  if (fx.quality > .5) {
+    const tile = Math.max(b * 4, len / 3), from = still ? 0 : t * 1.6 % tile;
+    g.save(); g.beginPath(); g.rect(0, -b, len, b * 2); g.clip(); g.globalAlpha = k * .8;
+    for (let x = from - tile; x < len; x += tile) g.drawImage(PLASMA, x, -b * .62, tile + 1, b * 1.24);
+    g.restore();
+    const id = still ? 0 : Math.floor(t / 45), steps = Math.max(5, Math.min(14, Math.round(len / b / .5)));
+    for (let s = 0; s < 2; s++) {   // 띠를 휘감는 번개
+      g.beginPath(); for (let q = 0; q <= steps; q++) g.lineTo(len * q / steps, (rnd(q, id + s * 50) - .5) * b * (steps < 14 ? 1.15 : 1.7) * Math.min(1, q, steps - q));
+      g.globalAlpha = k * .55; g.strokeStyle = "#ff3d78"; g.lineWidth = b * .09 + 3; g.stroke(); g.globalAlpha = k; g.strokeStyle = "#fff"; g.lineWidth = b * .025 + 1; g.stroke();
+    }
+  }
+  g.restore();
+}
+// 쏘는 꼬꼬: 힘을 모으면 눈이 빨갛게 타오르고 빛 알갱이가 빨려 든다. 쏠 때는 뒤로 밀린다
+function shooter(g, x, y, z, flip, charge, k, t) {
+  const back = reduced.matches ? 0 : k * z * .07 + charge * Math.sin(t / 11) * z * .018;
+  if (!reduced.matches && charge > 0) {
+    g.save(); g.globalCompositeOperation = "lighter"; g.fillStyle = "#ff8fae";
+    for (let j = 0; j < 14 * fx.quality; j++) { const u = (t / 420 + rnd(j, 1)) % 1, a = rnd(j, 2) * 7, r = z * 1.1 * (1 - u); g.globalAlpha = u * charge; g.beginPath(); g.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, z * .028 * (1.3 - u), 0, 7); g.fill(); }
+    g.restore();
+  }
+  flare(g, x, y, z * (.75 + .35 * charge + .5 * k), .5 * charge + .7 * k);
+  g.save(); g.translate(x + (flip === null ? 0 : flip ? back : -back), y - (flip === null ? back : 0)); if (flip) g.scale(-1, 1);
+  bird(g, 0, 0, 0, z * (1 + .1 * k));
+  for (const [ex, ey] of [[-.2, .06], [.21, -.02]]) flare(g, ex * z, ey * z, z * (.13 + .15 * charge + .24 * k), .25 + .75 * charge + k, t / 500);
+  g.restore();
+}
 run({
-  scene: "laser", track: "balloon", bpm: 136, duration: MAX,
+  scene: "laser", track: "balloon", duration: MAX,
   title: "레이저 피하기",
   help: "빨간 선이 보이면 <b>피해요!</b>",
   tips: [["chicken", "숙이기"], ["hand", "옆걸음"], ["brick", "점프"]],
@@ -73,7 +146,7 @@ run({
       if (men.some(m => m.pop?.t === now && !m.pop.hurt)) beep([784, 1047], .06, "triangle", .2);
       if (men.some(m => m.hp <= 0) || clock > MAX) over = { t: now };   // 1인은 하트가 다 떨어지면, 2인은 한 명이 떨어지면 끝
     }
-    if (shot?.done && now > Math.max(shot.done, shot.fire + FIRE)) { shot = null; next = now + Math.max(200, 700 - clock * 6); }
+    if (shot?.done && now > Math.max(shot.done, shot.fire + FIRE + FADE)) { shot = null; next = now + Math.max(80, 560 - clock * 6); }
     if (over && now - over.t > 1300) {
       const s = men.map(m => Math.floor(m.time));
       if (n === 1) return { title: "버틴 시간", points: s[0] + "초", stars: s[0] >= 45 ? 3 : s[0] >= 20 ? 2 : 1 };
@@ -81,22 +154,40 @@ run({
       return { title: a === b ? "무승부!" : a > b ? "왼쪽 승리!" : "오른쪽 승리!", points: `♥${Math.max(0, a)} : ♥${Math.max(0, b)}`, stars: 3 };
     }
     if (n === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
+    const since = shot ? now - shot.fire : 0, charge = shot && since < 0 ? Math.min(1, (now - shot.t) / shot.warn) : 0;
+    const power = !shot || since < 0 ? 0 : since < 60 ? since / 60 : since < FIRE ? 1 : Math.max(0, 1 - (since - FIRE) / FADE);
+    if (shot && shot.kind !== "jump") {
+      g.fillStyle = `rgba(14,4,34,${.34 * Math.max(charge, power)})`; g.fillRect(0, 0, W, H);   // 방을 어둡게 해 빛이 살아나게
+      if (power && !shot.lit) { shot.lit = true; beep([1200, 500, 180], .05, "sawtooth", .13); if (!reduced.matches) { fx.shakeT = .11; fx.shakeAmp = U * .012; } }
+    }
     if (shot) shot.lanes.forEach((l, i) => {
       if (!l) return;
-      const hot = now >= shot.fire && now < shot.fire + FIRE, wait = now < shot.fire, x0 = i * lane, z = Math.min(U * .2, lane * .24) * (hot && !reduced.matches ? 1.15 : 1);
+      const wait = since < 0, x0 = i * lane, z = Math.min(U * .22, lane * .25), floor = Math.min(H * .95, l.rest + l.T * 2.85);
       g.save(); g.beginPath(); g.rect(x0, 0, lane, H); g.clip();
-      if (shot.kind !== "jump" && (hot || wait)) {
-       if (shot.kind !== "side") {
-        const y = l.rest - l.T * .05; beam(g, x0 + z * .5, y, x0 + lane - z * .5, y, l.T * .36, hot, now);
-        bird(g, x0 + z * .5, y, 0, z); g.save(); g.translate(x0 + lane - z * .5, y); g.scale(-1, 1); bird(g, 0, 0, 0, z); g.restore();
-       }
-       if (shot.kind !== "duck") {
-        beam(g, l.x, z * .8, l.x, H, l.T * 1.15, hot, now); bird(g, l.x, H * .11 + z * .4, 0, z);
-       }
+      if (shot.kind !== "jump" && (wait || power)) {
+        const y = l.rest - l.T * .05, a = x0 + z * .55, b = x0 + lane - z * .55, top = H * .11 + z * .4, flat = shot.kind !== "side", tall = shot.kind !== "duck", draw = wait ? aim : beam, v = wait ? charge : power;
+        if (flat) draw(g, a, y, b, y, l.T * .36, v, now);
+        if (tall) draw(g, l.x, top, l.x, floor, l.T * 1.15, v, now);
+        if (tall && power) {   // 바닥에 꽂힌 자리
+          g.save(); g.translate(l.x, floor); g.scale(1, .3); flare(g, 0, 0, l.T * 1.7 * power, power); g.restore();
+          for (const d of [-1, 1]) sparks(g, l.x + d * l.T * .4, floor, -Math.PI / 2 + d * .6, 1.3, l.T * .9, now, 14);
+        }
+        if (flat) { shooter(g, a, y, z, false, charge, power, now); shooter(g, b, y, z, true, charge, power, now); if (power) { sparks(g, a + z * .4, y, 0, 1.8, z * .8, now, 12); sparks(g, b - z * .4, y, Math.PI, 1.8, z * .8, now + 99, 12); } }
+        if (tall) shooter(g, l.x, top, z, null, charge, power, now);
       } else if (shot.kind === "jump") {   // 벽돌이 바닥을 굴러와 fire 순간에 발밑을 지난다
-        const u = (now - shot.fire) / 900, floor = Math.min(H * .93, l.rest + l.T * 2.85), x = l.x + u * lane * .75 * shot.dir, s = l.T * .75;
-        g.save(); g.translate(x, floor); if (!reduced.matches) g.rotate(u * 7 * shot.dir); brick(g, 0, 0, s); g.restore();
-        if (wait) for (let k = 0; k < 3; k++) { const ax = l.x - shot.dir * (s * (1.1 + k * .55)); g.globalAlpha = .4 + .6 * (Math.floor(now / 110) % 3 === 2 - k); g.fillStyle = "#ff2a3d"; g.beginPath(); g.moveTo(ax + shot.dir * s * .22, floor); g.lineTo(ax - shot.dir * s * .16, floor - s * .22); g.lineTo(ax - shot.dir * s * .16, floor + s * .22); g.fill(); g.globalAlpha = 1; }
+        const u = since / 900, x = l.x + u * lane * .75 * shot.dir, s = l.T * .75, base = floor + s * .42;
+        g.save(); g.globalAlpha = .55; g.translate(x0, base - s * .28); g.drawImage(ZONE, 0, 0, lane, s * .56); g.restore();   // 지나갈 길
+        fx.shadow(g, x, base, s * .75, s * .2, .55);
+        if (!reduced.matches) {
+          for (let k = 0; k < 9 * fx.quality; k++) {   // 뒤로 피어오르는 먼지
+            const q = (now / 380 + rnd(k, 1)) % 1; g.globalAlpha = .5 * (1 - q); g.fillStyle = k % 2 ? "#e9cfae" : "#c79a72";
+            g.beginPath(); g.arc(x - shot.dir * s * (.35 + q * 1.5), base - s * q * (.15 + rnd(k, 2) * .6), s * (.08 + q * .2), 0, 7); g.fill();
+          }
+          for (let k = 2; k; k--) { g.save(); g.globalAlpha = .16 * (3 - k); g.translate(x - shot.dir * s * .3 * k, floor); g.rotate((u - k * .06) * 7 * shot.dir); brick(g, 0, 0, s); g.restore(); }   // 잔상
+        }
+        g.globalAlpha = 1; g.save(); g.translate(x, floor); if (!reduced.matches) g.rotate(u * 7 * shot.dir); brick(g, 0, 0, s); g.restore();
+        sparks(g, x - shot.dir * s * .2, base, -Math.PI / 2 - shot.dir * .9, 1, s * .8, now, 8);
+        if (wait) for (let k = 0; k < 3; k++) { const ax = l.x - shot.dir * (s * (1.1 + k * .55)); g.globalAlpha = .4 + .6 * (Math.floor(now / 110) % 3 === 2 - k); g.fillStyle = "#ff2a3d"; g.strokeStyle = "#fff"; g.lineWidth = s * .05; g.lineJoin = "round"; g.beginPath(); g.moveTo(ax + shot.dir * s * .22, floor); g.lineTo(ax - shot.dir * s * .16, floor - s * .22); g.lineTo(ax - shot.dir * s * .16, floor + s * .22); g.closePath(); g.fill(); g.stroke(); g.globalAlpha = 1; }
       }
       g.restore();
       if (wait) label(g, SAY[shot.kind], x0 + lane / 2, H * .8, Math.min(U * .15, lane * (shot.kind === "both" ? .11 : .17)) * (1 + (reduced.matches ? 0 : .3 * Math.max(0, 1 - (now - shot.t) / 160))), "#ffe83d");
@@ -107,7 +198,7 @@ run({
       if (m.hp <= 0) label(g, "아웃!", cx, H * .5, Math.min(U * .15, lane * .17), "#ff5a6c");
       const a = m.pop ? (now - m.pop.t) / 750 : 1; if (a >= 1) return;
       if (m.pop.hurt) { g.fillStyle = `rgba(255,24,60,${.4 * (1 - a)})`; g.fillRect(i * lane, 0, lane, H); }
-      if (m.hp > 0) label(g, m.pop.hurt ? "앗!" : "피했다!", cx, H * (.3 - a * .05), Math.min(U * .11, lane * .12), m.pop.hurt ? "#ff5a6c" : "#9dffb0");
+      if (m.hp > 0 && (!shot || shot.done)) label(g, m.pop.hurt ? "앗!" : "피했다!", cx, H * (.3 - a * .05), Math.min(U * .11, lane * .12), m.pop.hurt ? "#ff5a6c" : "#9dffb0");
     });
     if (!shot && !over && count === 0) label(g, "빨간 선이 나오면 피하세요", W / 2, H * .8, U * .07);
     scoreboard(men.map(m => "♥".repeat(Math.max(0, m.hp)) + "♡".repeat(HEARTS - Math.max(0, m.hp))), Math.floor(clock) + "초", false);

@@ -26,7 +26,7 @@ main{position:absolute;right:max(3em,env(safe-area-inset-right));top:4em;bottom:
 main button{--c:#e32464;--d:#8f0d3c;grid-column:span 2;position:relative;border-radius:4em;overflow:hidden;border:.9em solid #fff;box-shadow:0 1.2em 0 var(--d),0 2.4em 2em #0a1c5a55;background:var(--f) center/cover;transition:scale .15s,filter .15s;animation:pop .5s cubic-bezier(.2,1.6,.4,1) both}
 main button:nth-child(2){--c:#e0541b;--d:#8a2a06;animation-delay:.06s}main button:nth-child(3){--c:#1c9b45;--d:#0b5a26;animation-delay:.12s}
 main button:nth-child(4){--c:#7a35d8;--d:#3d1185;animation-delay:.18s}main button:nth-child(5){--c:#1d3fae;--d:#0b1d63;animation-delay:.24s}
-main button:nth-child(n+4){grid-column:span 3}
+main button:nth-child(6){--c:#0b8f9c;--d:#04525c;animation-delay:.3s}
 main button:after{content:"";position:absolute;inset:auto 0 0;height:62%;background:linear-gradient(transparent,var(--c) 45%)}
 main img{position:absolute;filter:drop-shadow(0 .8em .5em #0a1c5a66)}
 main b,main span,body>p{paint-order:stroke fill;-webkit-text-stroke:.2em var(--d,#0f2587)}
@@ -66,7 +66,7 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));bott
   .who{top:29em;gap:3em}.who button{width:26em;height:26em;border-radius:5em}.who span{font-size:6.4em}
   main{left:calc(50% - 46em);right:calc(50% - 46em);top:75em;bottom:12em;grid-template-rows:repeat(3,1fr)}
   .hands main{bottom:32em}
-  main button{grid-column:span 3}main button:last-child{grid-column:1/-1}
+  main button{grid-column:span 3}
   main b{font-size:6em}main span{font-size:3.4em}
   #handBtn,#exit,.hands :is(#handBtn,#exit){translate:-50%;bottom:auto;top:14.6em;left:36%;font-size:4em}#exit,.hands #exit{left:67%}#inst.show~:is(#handBtn,#exit){bottom:auto}
   body>p{left:0;right:0;bottom:max(3em,env(safe-area-inset-bottom))}}
@@ -95,6 +95,7 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));bott
 <button data-game="fruit" style="--f:url(img/ar/fruit-field.webp)"><img src="img/ar/apple.webp" alt="" style="width:9em;left:18%;top:5%"><img src="img/ar/banana.webp" alt="" style="width:10em;right:16%;top:3%"><img src="img/ar/basket.webp" alt="" style="width:22em;left:calc(50% - 11em);top:32%"><b>과일 분수</b><span>얼굴로 냠! 40초</span></button>
 <button data-game="mugung" data-max="3" class="new" style="--f:url(img/ar/mugung-field.webp)"><img src="img/ar/moti-run.webp" alt="" style="height:56%;left:5%;top:10%"><img src="img/ar/kko-back.webp" alt="" style="height:70%;right:10%;top:5%"><b>무궁화 꽃</b><span>돌아보면 멈춰! 1~3인</span></button>
 <button data-game="laser" class="new" style="--f:url(img/ar/laser-field.webp)"><u></u><img src="img/ar/chicken.webp" alt="" style="height:50%;left:4%;top:8%"><img src="img/ar/chicken.webp" alt="" style="height:50%;right:4%;top:8%;transform:scaleX(-1)"><b>레이저 피하기</b><span>숙이고 피하고! 하트 3개</span></button>
+<button data-game="step" class="new" style="--f:url(img/ar/step-field.webp)"><img src="img/ar/step-king.webp" alt="" style="height:66%;left:50%;top:3%;translate:-50%"><b>리듬 스텝</b><span>밟고 뻗고! 1분</span></button>
 </main>
 <p><span>폰을 세워 두고 2~3걸음 물러나세요 · 영상은 기기 밖으로 나가지 않아요</span></p>
 <div id="inst" role="dialog" aria-live="polite"><img src="icons/icon-192.png" alt=""><div class="tx"><b id="instT">앱으로 설치하기</b><p id="instP"></p></div><div class="bt"><button class="ok" id="instOk">설치</button><button class="no" id="instNo">나중에</button><button class="no" id="instHave">이미 설치했어요</button></div></div>
