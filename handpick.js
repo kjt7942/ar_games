@@ -1,7 +1,7 @@
 // 메인 화면이 카메라와 자세 인식을 갖고 있고, 게임은 parent.motion으로 빌려 쓴다. 게임을 옮겨도 다시 불러오지 않는다.
 // 손 조작을 켜면 메인 화면과 결과 화면의 버튼을 손으로 고른다: 버튼 위에 HOLD 동안 머무르면 누른 것으로 본다.
 (() => {
-  const HOLD = 1200, GRACE = 1000, KEEP = 600, RAISE = 400;   // GRACE: 화면이 바뀐 직후에는 고르지 않는다 (게임 끝에 휘두르던 손이 버튼을 누르지 않게)
+  const HOLD = 2000, GRACE = 1000, KEEP = 600, RAISE = 400;   // GRACE: 화면이 바뀐 직후에는 고르지 않는다 (게임 끝에 휘두르던 손이 버튼을 누르지 않게)
   const $ = s => document.querySelector(s), video = $("#cam"), box = $("#mirror"), cursor = $("#cursor"), say = $("#mirror p"), ring = $("#mirror i"), toggle = $("#handBtn");
   let worker, loading, loaded = false, loadedFor = 0, seeing = 0, opening, turn = 0;
 
@@ -48,7 +48,7 @@
     const g = mask.getContext("2d"); g.fillStyle = "#777"; g.fillRect(0, 0, W, H); g.drawImage(video, x, 0, w, H, x, 0, w, H);
     return ask({}, mask.transferToImageBitmap());
   }
-  window.motion = { video, open, load, detect };
+  window.motion = { video, open, load, detect, get hands() { return on; } };
 
   // ── 손으로 고르기 ──
   let on = false, pending = false, lastV = -1, aim = null, owner = null, raiser = null, side = 0, x = 0, y = 0, prev = 0, hot = null, since = 0, screen = null, calm = 0;
@@ -97,7 +97,7 @@
   const buttons = () => {
     const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu");
     if (f && (!menu || "loading" in menu.dataset)) return [];
-    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main button"))].filter(b => b.getClientRects().length);
+    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main button:enabled,#exit"))].filter(b => b.getClientRects().length);
   };
   // 버튼 둘레까지 넓혀서 가장 가까운 것을 고른다. 고르던 버튼은 조금 우대해 경계에서 깜빡이지 않게 한다
   function under(list) {
@@ -126,7 +126,8 @@
     requestAnimationFrame(frame);
     const list = buttons(), dt = Math.min(now - prev, 100); prev = now;
     const ready = list.length > 0 && loaded && video.readyState > 1;
-    if (list.at(-1) !== screen) { screen = list.at(-1); calm = now + GRACE; aim = null; pick(null, now); }
+    const at = list.length ? $("iframe") || document : null;   // 지금 고르는 화면
+    if (at !== screen) { screen = at; calm = now + GRACE; aim = null; pick(null, now); }
     box.hidden = !list.length; cursor.hidden = !ready || !aim;
     if (!ready) return pick(null, now);
     if (seeing !== 2) see(2).catch(e => console.error(e));   // 고르는 화면에서는 항상 두 명까지 본다

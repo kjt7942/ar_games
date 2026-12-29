@@ -17,10 +17,10 @@ h1 img{width:100%;filter:drop-shadow(0 1.2em .8em #0a1c5a77)}
 .moti{width:32em;left:26em;bottom:3em;animation:hop .62s ease-in-out infinite alternate}
 .kko{width:24em;left:0;bottom:13em;transform:scaleX(-1);animation:chase .31s ease-in-out infinite alternate}
 /* 인원을 먼저 고르고, 카드 전체가 시작 버튼 */
-.who{position:absolute;left:0;right:0;top:26.5em;display:flex;gap:2.4em;justify-content:center;z-index:2}
-.who button{width:24em;height:24em;border-radius:5em;background:url(img/ar/solo.webp) center/100% 100%;display:grid;place-items:end center;padding-bottom:.9em;transition:scale .15s}
-.who button+button{background-image:url(img/ar/duo.webp)}
-.who span{font-size:5.8em;paint-order:stroke fill;-webkit-text-stroke:.2em #0f2587}.who button+button span{-webkit-text-stroke-color:#a53408}
+.who{position:absolute;left:0;right:0;top:26.5em;display:flex;gap:1.6em;justify-content:center;z-index:2}
+.who button{width:18em;height:18em;border-radius:4em;background:url(img/ar/solo.webp) center/100% 100%;display:grid;place-items:end center;padding-bottom:.9em;transition:scale .15s}
+.who button+button{background-image:url(img/ar/duo.webp)}.who button:nth-child(3){background-image:url(img/ar/trio.webp)}
+.who span{font-size:4.6em;paint-order:stroke fill;-webkit-text-stroke:.2em #0f2587}.who button+button span{-webkit-text-stroke-color:#a53408}.who button:nth-child(3) span{-webkit-text-stroke-color:#0b5a26}
 .who [aria-pressed=false]{opacity:.66;filter:saturate(.45)}.who [aria-pressed=true]{outline:.9em solid #ffe83d;outline-offset:.4em}
 main{position:absolute;right:max(3em,env(safe-area-inset-right));top:4em;bottom:8.5em;left:calc(max(3em,env(safe-area-inset-left)) + 62em);display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:1fr 1fr;gap:2.6em}
 main button{--c:#e32464;--d:#8f0d3c;grid-column:span 2;position:relative;border-radius:4em;overflow:hidden;border:.9em solid #fff;box-shadow:0 1.2em 0 var(--d),0 2.4em 2em #0a1c5a55;background:var(--f) center/cover;transition:scale .15s,filter .15s;animation:pop .5s cubic-bezier(.2,1.6,.4,1) both}
@@ -32,7 +32,9 @@ main img{position:absolute;filter:drop-shadow(0 .8em .5em #0a1c5a66)}
 main b,main span,body>p{paint-order:stroke fill;-webkit-text-stroke:.2em var(--d,#0f2587)}
 main b,main span{position:absolute;left:0;right:0;z-index:1;white-space:nowrap}
 main b{bottom:1.12em;font-size:5em;letter-spacing:-.05em}main span{bottom:.55em;font-size:2.9em;color:#fff27a}
-main .new:before{content:"NEW";position:absolute;z-index:2;right:.5em;top:.5em;font-size:2.6em;background:#ff2f55;border:.14em solid #fff;border-radius:1em;padding:.1em .6em}
+main button:disabled{filter:saturate(.25) brightness(.72);cursor:default}
+main button:disabled:before{content:"1~2인용"!important;background:#0f2587!important}
+main :is(.new,:disabled):before{content:"NEW";position:absolute;z-index:2;right:.5em;top:.5em;font-size:2.6em;background:#ff2f55;border:.14em solid #fff;border-radius:1em;padding:.1em .6em}
 main u{position:absolute;left:0;right:0;top:30%;height:2.4em;background:linear-gradient(#ff3d5e,#fff 45%,#fff 55%,#ff3d5e);box-shadow:0 0 2em #ff2a3d}
 main button:active,.who button:active{scale:.97}:is(main,.who) button:focus-visible{outline:.9em solid #ffe83d;outline-offset:.3em}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9;background:#06235c}
@@ -46,10 +48,11 @@ body:has(iframe)>:not(iframe,.hand){display:none}
 #cursor{left:0;top:0;width:15em;height:15em;margin:-7.5em;border-radius:50%;display:grid;place-items:center;
   background:radial-gradient(#fff 56%,#0000 58%),conic-gradient(#ff3d7f calc(var(--p,0)*360deg),#0f2587aa 0);box-shadow:0 .8em 1.6em #0a1c5a88}
 #cursor img{width:52%}
-#handBtn{position:fixed;z-index:4;left:max(3em,env(safe-area-inset-left));bottom:max(2.4em,env(safe-area-inset-bottom));border:0;border-radius:9em;padding:.45em .9em;color:#fff;font:inherit;font-size:4em;cursor:pointer;
+#handBtn,#exit{position:fixed;z-index:4;left:max(3em,env(safe-area-inset-left));bottom:max(2.4em,env(safe-area-inset-bottom));border:0;border-radius:9em;padding:.45em .9em;color:#fff;font:inherit;font-size:4em;cursor:pointer;
   background:linear-gradient(#ff7ab0,#e32464);box-shadow:0 .14em 0 #8f0d3c,0 .4em .6em #0a1c5a55}
 .hands #handBtn{left:calc(max(2em,env(safe-area-inset-left)) + 10em);font-size:3.2em}.hands #inst{display:none}
-#inst.show~#handBtn{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 130px)}
+#exit{left:calc(max(3em,env(safe-area-inset-left)) + 6.7em);background:#2a4a9e;box-shadow:0 .16em 0 #14265e}.hands #exit{left:calc(max(2em,env(safe-area-inset-left)) + 10em);bottom:calc(max(2.4em,env(safe-area-inset-bottom)) + 2.1em);font-size:3.2em}
+#inst.show~:is(#handBtn,#exit){bottom:calc(max(12px,env(safe-area-inset-bottom)) + 130px)}
 @media(hover:hover){main button:hover{filter:brightness(1.1)}}
 body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));bottom:max(1.6em,env(safe-area-inset-bottom))}body>p span{font-size:2.9em}
 @keyframes sky{to{transform:translateX(1.5%) scale(1.03)}}
@@ -60,12 +63,12 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));bott
   body{font-size:min(1vw,.462dvh)}.sky{background-position:30% center}
   .stage{left:calc(50% - 50em);width:100em;bottom:auto;height:72em}
   h1{top:max(3em,env(safe-area-inset-top));left:12em;width:76em}.moti,.kko{display:none}
-  .who{top:29em}.who button{width:26em;height:26em}
+  .who{top:29em;gap:3em}.who button{width:26em;height:26em;border-radius:5em}.who span{font-size:6.4em}
   main{left:calc(50% - 46em);right:calc(50% - 46em);top:75em;bottom:12em;grid-template-rows:repeat(3,1fr)}
   .hands main{bottom:32em}
   main button{grid-column:span 3}main button:last-child{grid-column:1/-1}
   main b{font-size:6em}main span{font-size:3.4em}
-  #handBtn{left:50%;translate:-50%;bottom:auto;top:14.6em}.hands #handBtn{left:50%;top:18.2em}#inst.show~#handBtn{bottom:auto}
+  #handBtn,#exit,.hands :is(#handBtn,#exit){translate:-50%;bottom:auto;top:14.6em;left:36%;font-size:4em}#exit,.hands #exit{left:67%}#inst.show~:is(#handBtn,#exit){bottom:auto}
   body>p{left:0;right:0;bottom:max(3em,env(safe-area-inset-bottom))}}
 /* 설치 안내 */
 #inst{position:fixed;left:12px;bottom:max(12px,env(safe-area-inset-bottom));box-sizing:border-box;width:min(41%,430px);z-index:5;background:#fff;border-radius:24px;padding:14px;text-align:left;box-shadow:0 14px 40px #1a3a8a55;display:flex;gap:12px;align-items:center;visibility:hidden;opacity:0;transform:translateY(120%);transition:transform .5s cubic-bezier(.2,1.3,.4,1),opacity .3s,visibility 0s .5s}
@@ -85,24 +88,24 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));bott
 </style></head><body>
 <div class="sky"></div>
 <div class="stage"><h1><img src="img/ar/logo.webp" alt="AR 게임즈"></h1><img class="kko" src="img/ar/kko-run.webp" alt=""><img class="moti" src="img/ar/moti-run.webp" alt="">
-<div class="who" role="group" aria-label="인원"><button data-n="1" aria-pressed="true"><span>1인</span></button><button data-n="2" aria-pressed="false"><span>2인</span></button></div></div>
+<div class="who" role="group" aria-label="인원"><button data-n="1" aria-pressed="true"><span>1인</span></button><button data-n="2" aria-pressed="false"><span>2인</span></button><button data-n="3" aria-pressed="false"><span>3인</span></button></div></div>
 <main>
 <button data-game="balloon" style="--f:url(img/ar/balloon-field.webp)"><img src="img/ar/r3d/blue.webp" alt="" style="width:13em;left:14%;top:14%;rotate:-14deg"><img src="img/ar/r3d/gold.webp" alt="" style="width:13em;right:12%;top:4%"><img src="img/ar/r3d/pink.webp" alt="" style="width:16em;left:calc(50% - 8em);top:10%"><b>풍선 터뜨리기</b><span>휘둘러 팡! 45초</span></button>
 <button data-game="wallfit" style="--f:url(img/ar/wallfit-field.webp)"><img src="img/ar/wall-win.webp" alt="" style="width:19em;left:calc(50% - 9.5em);top:9%"><b>리듬 벽 통과</b><span>온몸으로 둠칫! 1분</span></button>
 <button data-game="fruit" style="--f:url(img/ar/fruit-field.webp)"><img src="img/ar/apple.webp" alt="" style="width:9em;left:18%;top:5%"><img src="img/ar/banana.webp" alt="" style="width:10em;right:16%;top:3%"><img src="img/ar/basket.webp" alt="" style="width:22em;left:calc(50% - 11em);top:32%"><b>과일 분수</b><span>얼굴로 냠! 40초</span></button>
-<button data-game="mugung" class="new" style="--f:url(img/ar/mugung-field.webp)"><img src="img/ar/moti-run.webp" alt="" style="height:56%;left:5%;top:10%"><img src="img/ar/kko-back.webp" alt="" style="height:70%;right:10%;top:5%"><b>무궁화 꽃</b><span>돌아보면 멈춰! 1분</span></button>
+<button data-game="mugung" data-max="3" class="new" style="--f:url(img/ar/mugung-field.webp)"><img src="img/ar/moti-run.webp" alt="" style="height:56%;left:5%;top:10%"><img src="img/ar/kko-back.webp" alt="" style="height:70%;right:10%;top:5%"><b>무궁화 꽃</b><span>돌아보면 멈춰! 1~3인</span></button>
 <button data-game="laser" class="new" style="--f:url(img/ar/laser-field.webp)"><u></u><img src="img/ar/chicken.webp" alt="" style="height:50%;left:4%;top:8%"><img src="img/ar/chicken.webp" alt="" style="height:50%;right:4%;top:8%;transform:scaleX(-1)"><b>레이저 피하기</b><span>숙이고 피하고! 하트 3개</span></button>
 </main>
 <p><span>폰을 세워 두고 2~3걸음 물러나세요 · 영상은 기기 밖으로 나가지 않아요</span></p>
 <div id="inst" role="dialog" aria-live="polite"><img src="icons/icon-192.png" alt=""><div class="tx"><b id="instT">앱으로 설치하기</b><p id="instP"></p></div><div class="bt"><button class="ok" id="instOk">설치</button><button class="no" id="instNo">나중에</button><button class="no" id="instHave">이미 설치했어요</button></div></div>
-<button id="handBtn">손으로 조작</button>
+<button id="handBtn">손으로 조작</button><button id="exit">게임 종료</button>
 <div id="mirror" class="hand" hidden><video id="cam" playsinline muted></video><i hidden></i><p role="status"></p></div>
 <div id="cursor" class="hand" hidden><img src="img/ar/hand.webp" alt=""></div>
 <script src="handpick.js"></script>
 <script>
 // 마지막에 고른 인원을 기억한다
-let players = "1"; try { players = localStorage.getItem("arPlayers") === "2" ? "2" : "1"; } catch (e) {}
-const crowd = document.querySelectorAll(".who button"), choose = n => { players = n; crowd.forEach(b => b.setAttribute("aria-pressed", b.dataset.n === n)); };
+let players = "1"; try { const n = localStorage.getItem("arPlayers"); if (/^[123]$/.test(n)) players = n; } catch (e) {}
+const crowd = document.querySelectorAll(".who button"), choose = n => { players = n; crowd.forEach(b => b.setAttribute("aria-pressed", b.dataset.n === n)); document.querySelectorAll("main button").forEach(b => b.disabled = n > (b.dataset.max || 2)); };   // 그 인원으로 못 하는 게임은 잠근다
 crowd.forEach(b => b.onclick = () => { choose(b.dataset.n); try { localStorage.setItem("arPlayers", players); } catch (e) {} });
 choose(players);
 // 게임을 이 화면 안에 띄운다. 페이지를 옮기면 버튼을 누른 순간의 전체 화면·소리 허가가 사라지기 때문
@@ -116,6 +119,20 @@ document.querySelectorAll("main button").forEach(b => b.onclick = () => {
   window.goatcounter?.count?.({ path: `/ar_games/${name}/`, title: b.querySelector("b").textContent });
 });
 window.quitGame = () => history.back();
+// 게임 종료: 창을 닫는다. 브라우저가 막으면 인사 화면으로 옮겨 카메라와 화면 켜짐을 확실히 끈다
+document.querySelector("#exit").onclick = () => { window.close(); setTimeout(() => location.replace("bye.html"), 200); };
+// 자동 업데이트: 켜 둔 사이 새 버전이 올라왔으면 메인 화면에서 다시 불러온다. 게임 중이거나 손 조작 중이면(전체 화면이 풀리므로) 다음으로 미룬다
+async function update() {
+  const idle = () => !document.hidden && !document.querySelector("iframe") && !motion.hands;
+  try {
+    if (!idle()) return;
+    const at = Date.parse((await fetch("./", { method: "HEAD", cache: "no-store" })).headers.get("last-modified"));
+    // 같은 버전으로는 한 번만 다시 불러온다 (서버마다 반영 시각이 달라도 되풀이하지 않게)
+    if (!(at > Date.parse(document.lastModified)) || sessionStorage.getItem("arUpdate") === String(at) || !idle()) return;
+    sessionStorage.setItem("arUpdate", at); location.reload();
+  } catch (e) {}   // 인터넷이 끊겼으면 다음에 다시 확인
+}
+document.addEventListener("visibilitychange", update); addEventListener("popstate", () => setTimeout(update, 500)); setInterval(update, 300000);
 addEventListener("popstate", () => document.querySelector("iframe")?.remove());
 navigator.serviceWorker?.register("sw.js");
 // ── 앱 설치 안내 (설치 안 된 스마트폰에서만) ──

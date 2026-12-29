@@ -31,13 +31,13 @@ export function label(g, s, x, y, size, color = "#fff", align = "center") {
   g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
 }
 
-/* game: { title, help, start(players, now, W, H, ac), draw(g, W, H, slots, now, dt, lag) -> 끝나면 결과 객체 }
+/* game: { title, help, max(최대 인원, 기본 2), start(players, now, W, H, ac), draw(g, W, H, slots, now, dt, lag) -> 끝나면 결과 객체 }
    slots[i] = i번 참가자의 관절 33개 [{x,y,v}] (거울 좌표, 픽셀) 또는 null */
 export function run(game) {
   // 인원은 메인 화면에서 고른다. 게임 주소로 바로 들어오면 메인으로 보낸다
   if (!window.frameElement) return location.replace("../");
   stage.mount(game);
-  const root = parent.document, players = new URLSearchParams(location.search).get("n") === "2" ? 2 : 1;
+  const root = parent.document, players = Math.min(game.max || 2, Math.max(1, parseInt(new URLSearchParams(location.search).get("n")) || 1));
   const $ = s => document.querySelector(s), c = $("canvas"), { motion } = parent, v = motion.video, g = c.getContext("2d");
   const menu = $("#menu"), msg = $("#msg"), quit = $("#quit");
   let pending = false, busy = false, playing = false, people = [], seats = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, tick = 0;
@@ -96,7 +96,7 @@ export function run(game) {
   }
   menu.querySelectorAll(".start").forEach(b => b.onclick = begin);
 
-  // 참가자 자리: 준비 화면에서는 가운데의 큰 사람(2인은 좌우 한 명씩)을 고르고, 게임 중에는 그 사람만 따라간다.
+  // 참가자 자리: 준비 화면에서는 가운데의 큰 사람(여럿이면 칸마다 한 명씩)을 고르고, 게임 중에는 그 사람만 따라간다.
   // 구경꾼이 움직여도 옮겨 가지 않는다. 1.2초 넘게 안 보일 때만 다시 고른다
   function seat(W, now) {
     const all = people.map(p => {
@@ -107,7 +107,7 @@ export function run(game) {
     for (let i = 0; i < players; i++) {
       const mid = (i + .5) * W / players, rank = a => a.u * (1 - .8 * Math.abs(a.mx - mid) / W);
       const o = old[i], free = all.filter(a => !used.has(a)), away = a => Math.hypot(a.mx - o.mx, a.my - o.my);
-      const best = free.filter(a => players === 1 || (a.mx < W / 2) === !i).sort((a, b) => rank(b) - rank(a))[0];
+      const best = free.filter(a => Math.max(0, Math.min(players - 1, Math.floor(a.mx / W * players))) === i).sort((a, b) => rank(b) - rank(a))[0];
       let a;
       if (o && now - o.last < 1200) a = free.filter(a => away(a) < o.u * (1.2 + (now - o.last) / 700) && a.u > o.u * .55 && a.u < o.u * 1.8).sort((a, b) => away(a) - away(b))[0];
       else a = best;
@@ -132,7 +132,7 @@ export function run(game) {
     if (playing === "ready") {
       if (root.fullscreenEnabled && !root.fullscreenElement) label(g, "화면을 누르면 전체 화면", W / 2, H * .88, Math.min(W, H) * .05, "#8cf");
       const s = slots(), U = Math.min(W, H), ok = s.every(p => p && p[11].v > .5 && p[12].v > .5);
-      if (players === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
+      g.fillStyle = "#fff8"; for (let i = 1; i < players; i++) g.fillRect(W * i / players - 2, 0, 4, H);
       if (!ok) {
         ready = 0;
         s.forEach((p, i) => label(g, p ? "준비 완료" : "여기에 서주세요", (i + .5) * W / players, H * .5, Math.min(U * .08, W / players * .09), p ? "#8f8" : "#fff"));

@@ -203,7 +203,7 @@ let freezeCv;
 
 const img = (file, cls = "") => `<img class="${cls}" src="${dir}${file}.webp" alt="">`;
 const update = (el, text) => { if (el.textContent !== text) el.textContent = text; };
-let board, points, badges, streaks, time, signal, badgeTimers = [0, 0], lostFor = [0, 0];
+let board, points, badges, streaks, time, signal, badgeTimers = [0, 0], lostFor = [];
 
 export const fx = {
   quality: 1, ms: 1, players: 1,
@@ -218,7 +218,7 @@ export const fx = {
     this.freezeUntil = 0; this.freezeWait = 0;
     this.combo = Array(players).fill(0);
     this.rings = []; this.sparks = []; this.flyers = []; this.motes = [];
-    this.badgeKey = ""; lostFor = [0, 0];
+    this.badgeKey = ""; lostFor = [];
   },
   clear() { this.freezeUntil = 0; this.freezeWait = 0; this.rings = []; this.sparks = []; this.flyers = []; this.motes = []; },
 
@@ -653,18 +653,18 @@ export const stage = {
       const p = curSlots[i], seen = p && (p[11].v > .35 || p[12].v > .35 || p[0].v > .4);
       lostFor[i] = seen ? 0 : (lostFor[i] || 0) + dt;
     }
-    const L0 = lostFor[0] > .45, L1 = curSlots.length > 1 && lostFor[1] > .45;
-    const text = curSlots.length === 1
-      ? (L0 ? "화면에 몸이 보이게 한 걸음 안으로 와주세요!" : "")
-      : (L0 && L1 ? "두 분 다 카메라 화면 안으로 들어와 주세요!"
-        : L0 ? "왼쪽 분이 안 보여요! 화면 안쪽으로 와주세요"
-        : L1 ? "오른쪽 분이 안 보여요! 화면 안쪽으로 와주세요" : "");
-    update(signal, text);
+    const lost = curSlots.map((_, i) => i).filter(i => lostFor[i] > .45);
+    update(signal, !lost.length ? "" : curSlots.length === 1 ? "화면에 몸이 보이게 한 걸음 안으로 와주세요!"
+      : lost.length === curSlots.length ? "모두 카메라 화면 안으로 들어와 주세요!"
+      : lost.map(i => SIDES[curSlots.length][i]).join("·") + " 분이 안 보여요! 화면 안쪽으로 와주세요");
   }
 };
+// 참가자를 부르는 이름 (인원별, 왼쪽부터)
+export const SIDES = { 2: ["왼쪽", "오른쪽"], 3: ["왼쪽", "가운데", "오른쪽"] };
+// score가 비어 있으면(3인) 점수판 없이 시계만 보여 준다. 이때 점수는 게임이 머리 위에 직접 그린다
 export function scoreboard(score, clock, urgent, combo = []) {
   if (!board.classList.contains("started")) {
-    board.classList.add("started"); points[1].parentNode.hidden = score.length < 2;
+    board.classList.add("started"); points.forEach((el, i) => el.parentNode.hidden = i >= score.length);
   }
   fx.setCombo(combo);
   score.forEach((s,i) => {
