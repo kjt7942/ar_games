@@ -1,7 +1,7 @@
 // 메인 화면이 카메라와 자세 인식을 갖고 있고, 게임은 parent.motion으로 빌려 쓴다. 게임을 옮겨도 다시 불러오지 않는다.
 // 손 조작을 켜면 메인 화면과 결과 화면의 버튼을 손으로 고른다: 버튼 위에 HOLD 동안 머무르면 누른 것으로 본다.
 (() => {
-  const HOLD = 2000, GRACE = 1000, KEEP = 600, RAISE = 400;   // GRACE: 화면이 바뀐 직후에는 고르지 않는다 (게임 끝에 휘두르던 손이 버튼을 누르지 않게)
+  const HOLD = 2000, GRACE = 1000, KEEP = 600, RAISE = 400;   // 단추에 data-hold가 있으면 그 시간을 쓴다(화살표 1초). GRACE: 화면이 바뀐 직후에는 고르지 않는다 (게임 끝에 휘두르던 손이 버튼을 누르지 않게)
   const $ = s => document.querySelector(s), video = $("#cam"), box = $("#mirror"), cursor = $("#cursor"), say = $("#mirror p"), ring = $("#mirror i"), toggle = $("#handBtn");
   let worker, loading, loaded = false, loadedFor = 0, seeing = 0, opening, turn = 0;
 
@@ -95,9 +95,10 @@
     ring.style.cssText = `width:${d}px;height:${d}px;left:${(owner.head.x - W / 2) * k + bw / 2 - d / 2}px;top:${(owner.head.y - H / 2) * k + bh / 2 - d / 2}px`;
   }
   const buttons = () => {
-    const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu");
+    const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu"), go = f?.contentDocument?.querySelector("#go:enabled");
+    if (go) return [go];   // 리듬그리기 시작 단추. 시작한 뒤에는 게임이 손을 직접 읽는다
     if (f && (!menu || "loading" in menu.dataset)) return [];
-    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main button:enabled,#exit"))].filter(b => b.getClientRects().length);
+    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main .now:enabled,.arr,#exit"))].filter(b => b.getClientRects().length);
   };
   // 버튼 둘레까지 넓혀서 가장 가까운 것을 고른다. 고르던 버튼은 조금 우대해 경계에서 깜빡이지 않게 한다
   function under(list) {
@@ -137,9 +138,9 @@
     const k = 1 - Math.exp(-dt / 70);
     x += (aim.x * innerWidth - x) * k; y += (aim.y * innerHeight - y) * k;
     pick(now < calm ? null : under(list), now);
-    const held = hot ? (now - since) / HOLD : 0;
+    const wait = +hot?.dataset.hold || HOLD, held = hot ? (now - since) / wait : 0;
     cursor.style.translate = `${x}px ${y}px`; cursor.style.setProperty("--p", Math.min(1, held));
-    if (held >= 1) { const b = hot; pick(null, now); calm = now + GRACE; b.click(); }
+    if (held >= 1) { const b = hot; pick(null, now); if (!b.dataset.hold) calm = now + GRACE; b.click(); }   // 화살표는 올려 둔 채로 계속 넘어간다
   }
   async function start() {
     if (!on) requestAnimationFrame(frame);

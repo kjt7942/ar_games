@@ -1,7 +1,17 @@
-// 그림 노래의 소리: songs.js의 반주(가락은 뺌) + 색깔별 악기 네 가지. 모두 Web Audio로 합성한다
+// 리듬그리기의 소리: songs.js의 반주(가락은 뺌) + 색깔별 악기 네 가지. 모두 Web Audio로 합성한다
 import { SONGS, perform } from "../songs.js";
 import { STEPS, notesAt } from "./melody.js";
-export const TUNES = Object.values(SONGS).filter(s => s.style);
+// 장르. 앞 네 가지는 songs.js의 반주를, 뒤 네 가지는 아래 무늬표를 쓴다. 화음은 모두 다장조·가단조라 그림을 그대로 두고 바꿔도 어울린다
+// 무늬표: 한 마디 = 16칸, x = 친다. k 큰북, s 작은북, h 심벌, b 저음, c 화음. chords = [밑음, ...쌓는 음]
+const MIN = [0, 3, 7], MAJ = [0, 4, 7];
+export const TUNES = [
+  { ...SONGS.disco, name: "디스코", icon: "✨" }, { ...SONGS.chip, name: "오락실", icon: "🎮" }, { ...SONGS.trot, name: "트로트", icon: "🎤" }, { ...SONGS.beach, name: "바닷가", icon: "🌴" },
+  { name: "로파이", icon: "☕", bpm: 78, chords: [[38, ...MIN], [43, ...MAJ], [36, ...MAJ], [45, ...MIN]], swing: .22, k: "x..x......x.....", s: "....x.......x...", h: "x.x.x.x.x.x.x.x.", b: "x.....x...x.....", c: "x.........x.....", wave: "triangle", low: 1500, hold: 5, drum: 1 },
+  { name: "EDM", icon: "⚡", bpm: 128, chords: [[45, ...MIN], [41, ...MAJ], [36, ...MAJ], [43, ...MAJ]], swing: 0, k: "x...x...x...x...", s: "....x.......x...", h: "..x...x...x...x.", b: "..xx..xx..xx..xx", c: "x..x..x...x..x..", wave: "sawtooth", low: 4200, hold: 1.4, drum: 1 },
+  { name: "힙합", icon: "🧢", bpm: 90, chords: [[45, ...MIN], [45, ...MIN], [41, ...MAJ], [43, ...MAJ]], swing: .12, k: "x.....xx..x.....", s: "....x.......x...", h: "x.xxx.x.x.xxx.x.", b: "x.....x...x...x.", c: "x.......x.......", wave: "sawtooth", low: 1300, hold: 3, drum: 1 },
+  { name: "발라드", icon: "🌙", bpm: 72, chords: [[36, ...MAJ], [43, ...MAJ], [45, ...MIN], [41, ...MAJ]], swing: 0, k: "x.........x.....", s: "........x.......", h: "", b: "x.......x.......", c: "arp", wave: "triangle", low: 2600, hold: 3, drum: .45 }
+];
+export const SLOW = 60, FAST = 180;
 const hz = n => 440 * 2 ** ((n - 69) / 12), MUTE = Array(32).fill(0);
 
 export function band(ac, strokes, onNote) {
@@ -52,16 +62,30 @@ export function band(ac, strokes, onNote) {
     },
     chip(t, m, len, v) { for (let k = 0, s = Math.max(.09, len) / 2; k < 2; k++) tone(t + k * s, "square", hz(m + (k ? 12 : 0)), s * .95, v * (k ? .13 : .24), { to: lead }); }
   };
+  // 무늬표 반주: 8분음표 한 칸(= 무늬 두 칸)을 연주한다. 많이 그리면(full) 심벌과 높은 화음을 더한다
+  function groove(g, s, t, full) {
+    const q = eighth / 2, [root, ...tones] = g.chords[s >> 3];
+    for (const k of [0, 1]) {
+      const i = s % 8 * 2 + k, at = t + k * q * (1 + g.swing), on = row => row[i] === "x", v = g.drum;
+      if (on(g.k)) { tone(at, "sine", 165, .3, .95 * v, { end: 46 }); if (g.wave === "sawtooth") { duck.gain.setValueAtTime(.4, at); duck.gain.linearRampToValueAtTime(1, at + eighth); } }
+      if (on(g.s)) { play(at, null, 1400, .15, .42 * v); tone(at, "triangle", 205, .1, .3 * v, { end: 140 }); }
+      if (on(g.h) || full && g.h && k) play(at, null, 8200, .04, (i % 4 === 2 ? .22 : .12) * v);
+      if (on(g.b)) { tone(at, "triangle", hz(root), eighth * 1.6, .6, { to: duck }); tone(at, "sawtooth", hz(root), eighth * 1.4, .16, { to: duck, low: 600 }); }
+      if (g.c === "arp") tone(at, g.wave, hz(root + 24 + tones[[0, 1, 2, 1][i % 4]] + (full && i % 8 > 3 ? 12 : 0)), eighth * g.hold, k ? .1 : .16, { to: duck, low: g.low });
+      else if (on(g.c)) tones.forEach((n, j) => { tone(at, g.wave, hz(root + 24 + n), eighth * g.hold, .15, { to: duck, low: g.low, pan: (j - 1) * .4, attack: .012 }); if (full) tone(at, g.wave, hz(root + 36 + n), eighth * g.hold, .045, { to: duck, low: g.low, det: 8 }); });
+    }
+  }
   let song, eighth, origin, step, timer, tap;
   const hot = () => strokes().length > 3;   // 많이 그릴수록 반주도 신나진다
   function schedule() {
     while (origin + step * eighth < ac.currentTime + .14) {
       const j = step++, t = origin + j * eighth, s = j % STEPS;
       if (t < ac.currentTime - .02) continue;   // 화면이 잠깐 멈췄다 오면 놓친 박은 건너뛴다
-      if (j % 2 === 0) perform({ play, tone, duck }, song, (hot() ? 64 : 16) + s / 2, t, eighth * 2, 1e9);
+      if (!song.style) groove(song, s, t, hot());
+      else if (j % 2 === 0) perform({ play, tone, duck }, song, (hot() ? 64 : 16) + s / 2, t, eighth * 2, 1e9);
       for (const line of strokes()) {
         const strike = line.voice !== "flute";
-        notesAt(line.points, s, song.chords, strike).forEach((n, k) => {
+        notesAt(line.points, s, strike).forEach((n, k) => {
           const at = t + k * .035;
           VOICE[line.voice](at, n.midi, n.len * eighth, .35 + n.vol * .55); onNote({ t: at, x: (s + .5) / STEPS, y: n.y, voice: line.voice, line });
         });
@@ -69,11 +93,17 @@ export function band(ac, strokes, onNote) {
     }
   }
   return {
-    get title() { return song.title; },
-    get chords() { return song.chords; },
+    get title() { return song.name; },
+    get bpm() { return 30 / eighth; },
     get loop() { return eighth * STEPS; },
     get position() { return Math.max(0, (ac.currentTime - origin) / eighth / STEPS); },   // 정수 부분 = 몇 바퀴째
-    start(next) { clearInterval(timer); song = { ...next, a: MUTE, b: MUTE }; eighth = 30 / next.bpm; origin = ac.currentTime + .15; step = 0; echo.delayTime.value = eighth * 1.5; schedule(); timer = setInterval(schedule, 30); },
+    // 장르나 빠르기를 바꾼다. 연주 중이면 빛줄기 자리는 그대로 두고 그 자리부터 새 박자로 잇는다
+    start(next, bpm = next.bpm) {
+      const pos = timer ? (ac.currentTime - origin) / eighth : 0, begin = timer ? ac.currentTime : ac.currentTime + .15;
+      clearInterval(timer); song = { ...next, a: MUTE, b: MUTE }; eighth = 30 / bpm; origin = begin - pos * eighth; step = timer ? step : 0;   // step = 아직 예약하지 않은 다음 칸이라 같은 음이 두 번 나지 않는다
+      echo.delayTime.value = eighth * 1.5;
+      schedule(); timer = setInterval(schedule, 30);
+    },
     voice(name, midi, vol) { VOICE[name](ac.currentTime + .005, midi, eighth, vol); },
     stream() { if (!tap) limiter.connect(tap = ac.createMediaStreamDestination()); return tap.stream; },
     stop() { clearInterval(timer); limiter.disconnect(); }
