@@ -263,7 +263,7 @@ export const fx = {
 
   // 타격 이벤트: 46~62ms 그림 멈칫(음악·판정은 무정지), 살짝 확대되는 펀치, 빛 번짐(초당 3회 이하), 충격파 고리, 불꽃 파편
   hit({ x, y, W, H, r, color = "gold", big = false, bomb = false, now }) {
-    const q = quiet.matches;
+    const q = quiet.matches; this.onHit?.({ x, y, big, bomb, now });
     if (!q) {
       if (bomb) { this.shakeT = .11; this.shakeAmp = r * .46; }
       else {

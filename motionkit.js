@@ -1,6 +1,7 @@
 // 몸동작 게임 공용 모듈: 카메라 + 자세 인식(MediaPipe) + 메뉴/소리. 영상은 기기 안에서만 처리하고 전송하지 않는다.
 import { stage, fx } from "./motionart.js";
 import { SONGS, pickSong, perform } from "./songs.js";
+import { reel } from "./reel.js";
 
 // 흔들림 보정(One Euro 필터): 가만히 있으면 강하게 눌러 주고, 빠르게 움직이면 바로 따라간다
 export function smooth(old, p, dt, unit, base) {
@@ -77,9 +78,15 @@ export function run(game) {
   function stop(text) {
     backing?.stop(); backing = null; fx.clear();
     game.stop?.(); motion.own(players === 1 && seats[0]);
-    stage.show(false); playing = false; menu.style.display = "flex"; quit.style.display = "none";
-    msg.textContent = typeof text === "string" ? text : "";
-    if (typeof text !== "string") stage.finish(text, players, game.scene || game.track);
+    stage.show(false); playing = false; quit.style.display = "none";
+    if (typeof text === "string") { reel.stop(); menu.style.display = "flex"; msg.textContent = text; return; }
+    // 명장면을 먼저 보고 결과로 간다. 넘기기를 누르면 바로 메인 화면으로 나간다
+    msg.textContent = "";
+    const bgm = () => soundtrack(ac, "trot", ac.currentTime + .1, 60 / SONGS.trot.bpm, 240);
+    reel.show(ac, text, bgm, () => parent.quitGame()).then(ended => {
+      if (!ended) return;
+      menu.style.display = "flex"; stage.finish(text, players, game.scene || game.track);
+    });
   }
   quit.onclick = () => parent.quitGame();
   async function begin() {
@@ -147,7 +154,7 @@ export function run(game) {
           label(g, H > W ? "가로로 돌리면 더 넓어요" : "뒤로 물러나 준비하세요", W / 2, H * .77, Math.min(U * .07, W * .06));
           stage.count(g, W / 2, H / 2, U * .39, left);
         } else {
-          playing = true; fx.reset(W, H, players); game.start(players, now, W, H, ac);
+          playing = true; fx.reset(W, H, players); reel.begin(game.scene || game.track); fx.onHit = e => reel.hit(e, seats); game.start(players, now, W, H, ac);
           if (game.track) { const song = pickSong(); backing = soundtrack(ac, song.id, ac.currentTime + .05, 60 / song.bpm, Math.round(game.duration * song.bpm / 60)); }
         }
       }
@@ -158,6 +165,7 @@ export function run(game) {
       const end = game.draw(g, W, H, curSlots, now, dt, performance.now() - (seenAt || now));
       if (end) { g.restore(); fx.clear(); beep([523, 659, 784, 1047], .14); stop(end); return; }
       fx.endWorld(g, W, H, now, dt);
+      reel.film(c, now, seats, v);
       if (credit && ac.currentTime < credit.until) label(g, "♪ " + credit.title, W * .015, H * .955, Math.min(W, H) * .042, "#fff", "left");   // 시작할 때 노래 제목
     }
     if (playing) {

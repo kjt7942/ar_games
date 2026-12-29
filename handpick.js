@@ -95,8 +95,8 @@
     ring.style.cssText = `width:${d}px;height:${d}px;left:${(owner.head.x - W / 2) * k + bw / 2 - d / 2}px;top:${(owner.head.y - H / 2) * k + bh / 2 - d / 2}px`;
   }
   const buttons = () => {
-    const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu"), go = f?.contentDocument?.querySelector("#go:enabled");
-    if (go) return [go];   // 리듬그리기 시작 단추. 시작한 뒤에는 게임이 손을 직접 읽는다
+    const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu"), go = f?.contentDocument?.querySelector("#go:enabled,#skip");
+    if (go) return [go];   // 리듬그리기 시작 단추(시작한 뒤에는 게임이 손을 직접 읽는다), 명장면 넘기기
     if (f && (!menu || "loading" in menu.dataset)) return [];
     return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main .now:enabled,.arr,#exit"))].filter(b => b.getClientRects().length);
   };

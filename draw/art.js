@@ -25,11 +25,10 @@ const shapes = {
 export const icon = name => `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shapes[name]}</svg>`;
 export const genreIcons = ["disco", "arcade", "trot", "beach", "lofi", "edm", "hiphop", "ballad"];
 const pitches = {
-  0: ["도", "#fa5574"], 2: ["레", "#ff9b42"], 4: ["미", "#ffe264"],
-  5: ["파", "#c1e963"], 7: ["솔", "#59df99"], 9: ["라", "#68b9ff"], 11: ["시", "#bd8dfb"]
+  0: ["도", "#ea8e89"], 2: ["레", "#e9a870"], 4: ["미", "#ead075"],
+  5: ["파", "#bbd085"], 7: ["솔", "#89c99f"], 9: ["라", "#91bde1"], 11: ["시", "#bca1d8"]
 };
-const beats = [0, 2, 4, 7, 9, 11, 5, 7].map(m => pitches[m][1]);
-const ribbonBands = [[3.8,0,.12],[2.9,0,.2],[2.05,0,.34],[1.25,0,.62],[1,0,1],[.52,-.2,.97],[.21,-.36,.97]];
+const ribbonBands = [[3.8,0,.07],[2.9,0,.14],[2.05,0,.24],[1.25,0,.55],[1,0,1],[.52,-.2,.89],[.21,-.36,.9]];
 
 export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
   const grid = document.createElement("canvas"), scan = document.createElement("canvas");
@@ -44,32 +43,32 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
     x0 = outX(0) * W; x1 = outX(1) * W;
     for (const [voice, [, , hue]] of Object.entries(ink)) {
       const color = g.createLinearGradient(x0, 0, x1, H * .18);
-      for (let i = 0; i <= 8; i++) color.addColorStop(i / 8, `hsl(${hue + Math.sin(i * 2.2) * 19} 100% ${i % 2 ? 64 : 49}%)`);
+      for (let i = 0; i <= 8; i++) color.addColorStop(i / 8, `hsl(${hue + Math.sin(i * 2.2) * 12} 77% ${i % 2 ? 67 : 55}%)`);
       colors[voice] = color;
     }
     const gg = grid.getContext("2d");
     for (let i = 0; i <= 16; i++) {
       const x = outX(i / 16) * W, major = i % 4 === 0;
-      gg.fillStyle = major ? "#08102778" : "#08102736"; gg.fillRect(x - 1, 0, 3, H);
-      gg.fillStyle = major ? "#d3eeff70" : "#c0dcff40"; gg.fillRect(x, 0, 1, H);
+      gg.fillStyle = major ? "#18161478" : "#18161436"; gg.fillRect(x - 1, 0, 3, H);
+      gg.fillStyle = major ? "#eee1cf70" : "#dcd2c440"; gg.fillRect(x, 0, 1, H);
     }
     gg.font = `800 ${U * .026}px system-ui,sans-serif`; gg.textBaseline = "middle";
     drawNotes(gg);
-    gg.strokeStyle = "#081121b8"; gg.lineWidth = 3; gg.strokeRect(x0 + 1.5, 1.5, x1 - x0 - 3, H - 3);
-    gg.strokeStyle = "#eaeaff8a"; gg.lineWidth = 1; gg.strokeRect(x0 + 3.5, 3.5, x1 - x0 - 7, H - 7);
+    gg.strokeStyle = "#211c18bd"; gg.lineWidth = 3; gg.strokeRect(x0 + 1.5, 1.5, x1 - x0 - 3, H - 3);
+    gg.strokeStyle = "#ac9c88a0"; gg.lineWidth = 1; gg.strokeRect(x0 + 3.5, 3.5, x1 - x0 - 7, H - 7);
     for (let i = 0; i < 16; i++) lamp(gg, i, false);
     scan.width = Math.ceil(U * .14); scan.height = 1;
     const sg = scan.getContext("2d"), gradient = sg.createLinearGradient(0, 0, scan.width, 0);
-    gradient.addColorStop(0, "#67e3ff00"); gradient.addColorStop(.9, "#67e3ff29"); gradient.addColorStop(1, "#e5fcffab");
+    gradient.addColorStop(0, "#f5ac6000"); gradient.addColorStop(.9, "#f5ac6026"); gradient.addColorStop(1, "#ffe2bfa1");
     sg.fillStyle = gradient; sg.fillRect(0, 0, scan.width, 1);
   }
 
   function drawNotes(gg) {
     notes = lines().map(() => null);
     lines().forEach((m, i) => {
-      const y = yOf(i) * H, home = m % 12 === 0, thick = Math.max(1, U * (home ? .003 : .0018));
-      gg.fillStyle = "#061122a8"; gg.fillRect(x0, y - thick * 1.5, x1 - x0, thick * 3);
-      gg.fillStyle = pitches[m % 12][1] + (home ? "e4" : "a5");
+      const y = yOf(i) * H, home = m % 12 === 0, thick = Math.max(1.35, U * (home ? .0033 : .0025));
+      gg.fillStyle = "#201b17a8"; gg.fillRect(x0, y - thick * 1.5, x1 - x0, thick * 3);
+      gg.fillStyle = pitches[m % 12][1] + (home ? "ff" : "d9");
       gg.fillRect(x0, y - thick / 2, x1 - x0, thick);
       key(gg, m, y, false);
     });
@@ -78,22 +77,20 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
   function key(ctx, midi, y, active) {
     const [name, color] = pitches[midi % 12], h = U * .047, w = U * .070;
     const x = x0 + 4, top = y - h / 2 + (active ? U * .002 : 0);
-    ctx.fillStyle = active ? "#fff5c4" : "#111b30";
-    ctx.beginPath(); ctx.roundRect(x, top, w, h + 2, h * .29); ctx.fill();
+    ctx.fillStyle = active ? "#fff1cf" : "#403b3a";
+    ctx.beginPath(); ctx.roundRect(x, top, w, h + 2, h * .16); ctx.fill();
     ctx.fillStyle = color;
-    ctx.beginPath(); ctx.roundRect(x + 1, top + 1, w - 2, h - 1, h * .26); ctx.fill();
-    ctx.fillStyle = active ? "#fffc" : "#fff7";
-    ctx.beginPath(); ctx.roundRect(x + 3, top + 2, w - 6, h * .3, h * .16); ctx.fill();
-    ctx.fillStyle = "#101b32"; ctx.font = `950 ${U * .035}px system-ui,sans-serif`;
+    ctx.beginPath(); ctx.roundRect(x + 1, top + 1, w - 2, h - 1, h * .13); ctx.fill();
+    ctx.fillStyle = active ? "#fff9" : "#fff5"; ctx.fillRect(x + w * .12, top + 2, w * .76, 1);
+    ctx.fillStyle = "#241d1d"; ctx.font = `900 ${U * .032}px system-ui,sans-serif`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(name, x + w / 2, top + h * .51);
   }
 
   function lamp(ctx, i, active) {
     const cell = (x1 - x0) / 16, r = Math.min(U * .016, cell * .2), x = x0 + (i + .5) * cell;
-    const color = beats[i % 8];
-    ctx.fillStyle = active ? color : "#141a33cf";
-    ctx.beginPath(); ctx.roundRect(x-r, H-U*.024, r*2, U*.012, U*.006); ctx.fill();
-    ctx.fillStyle = active ? "#fffdf0" : color + "82";
+    ctx.fillStyle = active ? "#f7ac5d" : "#211c19dd";
+    ctx.beginPath(); ctx.roundRect(x-r, H-U*.024, r*2, U*.012, U*.002); ctx.fill();
+    ctx.fillStyle = active ? "#fff1d6" : i % 4 === 0 ? "#ad7853" : "#756c60";
     ctx.fillRect(x-r*.56, H-U*.020, r*1.12, U*.003);
   }
 
@@ -124,7 +121,7 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
     const live = ctx === g;
     const paths = live && liveRibbon?.line === line && liveRibbon.count === p.length ? liveRibbon.paths : ribbonPaths(p);
     if (live) liveRibbon = { line, count: p.length, paths };
-    const tint = `hsl(${hue} 100% 62%)`, paint = [tint, tint, tint, tint, colors[line.voice], `hsl(${hue} 100% 81%)`, "#fffcf4"];
+    const tint = `hsl(${hue} 82% 65%)`, paint = [tint, tint, tint, tint, colors[line.voice], `hsl(${hue} 78% 81%)`, "#fffcf4"];
     for (let i = 0; i < paths.length; i++) {
       ctx.fillStyle = paint[i]; ctx.globalAlpha = ribbonBands[i][2]; ctx.fill(paths[i]);
     }
@@ -179,20 +176,14 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
     notes[lineOf(n.y)] = { ...n, t };
   }
 
-  function playhead(x, t, layer) {
+  function playhead(x, t) {
     const px = outX(x) * W, beat = x * 16 % 1;
     if (!calm) {
-      const start = Math.max(x0, px - U * .064), w = px - start;
-      if (w > 0 && layer) {
-        g.globalCompositeOperation = "lighter"; g.globalAlpha = .4;
-        g.drawImage(layer, start, 0, w, H, start, 0, w, H);
-        g.globalCompositeOperation = "source-over";
-      }
       g.globalAlpha = .8 + (1 - beat) * .2;
       g.drawImage(scan, px - scan.width, 0, scan.width, H);
       g.globalAlpha = 1;
     }
-    g.fillStyle = "#d7faff"; g.fillRect(px - 1, 0, 2, H);
+    g.fillStyle = "#ffe6c6"; g.fillRect(px - 1, 0, 2, H);
     lamp(g, Math.floor(x * 16), true);
     g.beginPath();
     for (let i = 0; i < 8; i++) {
@@ -222,7 +213,7 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
   }
 
   function handLayer(q, pen, mode, voice) {
-    const x = pen.x * W, y = pen.y * H, color = mode === "draw" ? ink[voice][1] : mode === "rub" ? "#ffab69" : "#b7f5ff";
+    const x = pen.x * W, y = pen.y * H, color = mode === "draw" ? ink[voice][1] : mode === "rub" ? "#ffab69" : "#f3e9d9";
     g.beginPath();
     for (const chain of links) {
       const first = q[chain[0]]; g.moveTo(first.x * W, first.y * H);
@@ -248,8 +239,8 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
     g.font = `800 ${size}px system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
     const w = g.measureText(text).width + size * 1.5, y = H * .07;
     g.beginPath(); g.roundRect((W - w) / 2, y - size * .86, w, size * 1.72, size);
-    g.fillStyle = "#0a142cee"; g.fill(); g.strokeStyle = "#85dffe75"; g.lineWidth = 1; g.stroke();
-    g.fillStyle = "#effaff"; g.fillText(text, W / 2, y);
+    g.fillStyle = "#25211fee"; g.fill(); g.strokeStyle = "#daae8175"; g.lineWidth = 1; g.stroke();
+    g.fillStyle = "#f6eddf"; g.fillText(text, W / 2, y);
   }
   return { resize, gridFrame, ribbon, flash, playhead, handLayer, hint };
 }
