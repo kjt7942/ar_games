@@ -562,7 +562,7 @@ export const stage = {
   mount(game) {
     const scene = game.scene || game.track;
     document.body.style.setProperty("--field", `url(${dir}${game.field || scene}-field.webp)`);
-    const edge = scene === "balloon" ? ["pink","blue","violet"] : scene === "fruit" ? ["apple","grapes","berry"] : [], spare = { mugung: "star", ball: "r3d/ball2" }[scene] || "brick";
+    const edge = scene === "balloon" ? ["pink","blue","violet"] : scene === "fruit" ? ["apple","grapes","berry"] : [], spare = { mugung: "star", ball: "r3d/pink" }[scene] || "brick";
     document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
     document.body.innerHTML = `<canvas></canvas>
       <div id="hud" hidden>

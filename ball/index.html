@@ -1,16 +1,15 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="../img/ar/tab-ball.webp"><title>공 지키기</title></head><body>
+<link rel="icon" href="../img/ar/tab-ball.webp"><title>풍선 배구</title></head><body>
 <script type="module">
 import { run, beep, sfx, label, reduced } from "../motionkit.js";
 import { picture, scoreboard, lettering, fx } from "../motionart.js";
-// 공의 느낌은 두 값으로 정한다. FALL: 둥실 내려오는 빠르기(1초에 화면 높이의 몇 배), AIR: 공기 저항(클수록 확 튀었다가 금방 느려져 가벼운 느낌)
-const TIME = 60, HEARTS = 3, FALL = .3, AIR = 3.2, SIDE = 1.7, HASTE = .25, STAGE = { 1: [[0, 1], [26, 2]], 2: [[0, 1], [12, 2], [28, 3]] }, BIG = 44;
-const skins = [1, 2, 3].map(k => picture("r3d/ball" + k)), bigSkin = picture("r3d/ballbig"), streak = lettering("combo"), lastTen = lettering("lastten");
-const COLOR = ["blue", "pink", "orange"], TINT = ["#ffe23b", "#4ceeff"];
-let n, t0, balls, before, trail, score, hearts, rally, grace, serve, count, side, floor, feet, words, level, over, touched;
+// 풍선이 나는 느낌. fall: 내려오는 빠르기(1초에 화면 높이의 몇 배), air: 위아래 공기 저항, side: 옆 공기 저항
+const TIME = 75, LAST = 20, LOB = { fall: .36, air: 3.2, side: 1.7 }, SMASH = { fall: 1, air: 3, side: .8 };
+const skins = ["pink", "blue", "orange", "lime"].map(k => picture("r3d/" + k)), kko = picture("kko-run"), cheer = picture("kko-point"), lastTen = lettering("lastten"), TINT = ["#ffe23b", "#4ceeff"];
+let n, t0, ball, before, trail, score, rally, serve, server, count, floor, feet, words, over, bell, net, top, cpu;   // server: 서브를 받는 쪽, top: 네트 위쪽 높이, cpu: 혼자 할 때 상대하는 꼬꼬
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const kick = h => { let v = 1; for (let k = 0; k < 12; k++) v = h * AIR + FALL * Math.log(1 + v / FALL); return v; };   // h만큼 떠오르는 데 필요한 처음 빠르기
+const kick = h => { let v = 1; for (let k = 0; k < 12; k++) v = h * LOB.air + LOB.fall * Math.log(1 + v / LOB.fall); return v; };   // h만큼 떠오르는 데 필요한 처음 빠르기
 const near = (p, a, b) => {   // 지난번 자리에서 지금 자리까지 이은 선과 공 사이 거리: 빨리 휘둘러도 놓치지 않게
   const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
@@ -26,102 +25,144 @@ function body(p, U, H) {
   }
   return out;
 }
-const range = (W, H) => { if (n > 1) return [W * .1, W * .9]; const w = Math.min(W * .84, Math.max(W, H * 16 / 9) * .5); return [(W - w) / 2, (W + w) / 2]; };   // 혼자면 가운데만 쓴다
-function put(big, W, H, now) {
-  const [lo, hi] = range(W, H), r = Math.min(W, H) * (big ? .15 : .088); side = 1 - side;
-  balls.push({ x: n > 1 ? W * (side ? .7 : .3) + rnd(-.06, .06) * W : rnd(lo * .6 + hi * .4, lo * .4 + hi * .6), y: -r, vx: 0, vy: H * FALL, r, big, look: count++ % 3, a: rnd(0, 6), spin: rnd(-1, 1), free: 0, rest: 0, squash: 0, last: -1 });
-  beep([660, 880], .07, "sine", .16);
-}
+// 풍선이 떨어질 수 있는 구간. 혼자면 네트를 오른쪽으로 옮겨 사람이 가운데 가까이에서 움직인다
+const zone = (i, W) => (n > 1 ? [[.08, .41], [.59, .92]] : [[.18, .55], [.79, .92]])[i].map(v => v * W);
 const say = (text, x, y, now, color = "#ffe83d", size = 1) => words.push({ text, x, y, color, size, t: now });
-// 친 결과. 세기(0~1)는 손발의 빠르기, 방향은 맞은 자리와 휘두른 쪽에서 나온다. 늘 위로 뜨게 도와주되 살살 치면 낮게, 세게 치면 화면 위로 날아갔다가 내려온다.
-// 가만히 들고 있는 손은 친 것이 아니다: 공이 낮게 튀며 옆으로 굴러떨어진다
-function strike(b, q, H) {
-  const speed = Math.hypot(q.vx, q.vy), power = clamp((speed / H - .25) / 1.5, 0, 1), soft = Math.max(H * .23, b.y - H * .4), hard = b.y + H * .35;
-  if (q.kind === "hand" && speed < H * .4) return { still: true, power: 0, rise: H * .1, go: (b.x < q.x ? -1 : 1) * H * .35 };
-  const lean = clamp((b.x - q.x) / (b.r + q.r) * .8 + (speed ? q.vx / speed : 0) * power * 1.1, -1, 1);
-  return { power, rise: soft + (hard - soft) * power, go: lean * H * (.2 + .75 * power) };
+const who = i => n > 1 ? ["왼쪽", "오른쪽"][i] : ["나", "꼬꼬"][i];
+
+// 풍선을 x1에 떨어지게 띄운다. v는 처음 위아래 빠르기(위가 음수). 네트를 넘길 때(over)는 걸리지 않을 때까지 더 높이 띄운다
+function fly(b, x1, v, f, over, H) {
+  const y0 = b.y / H, end = (floor - b.r) / H, at = t => y0 + f.fall * t + (v - f.fall) * (1 - Math.exp(-f.air * t)) / f.air;
+  for (let k = 0; ; k++, v -= .12) {
+    let t = .1; while (at(t) < end && t < 9) t += .02;
+    const all = 1 - Math.exp(-f.side * t), cross = -Math.log(1 - clamp((net - b.x) / (x1 - b.x || 1), 0, 1) * all) / f.side;
+    if (over && k < 24 && at(cross) * H > top - b.r * 1.1) continue;
+    return Object.assign(b, { vx: (x1 - b.x) * f.side / all, vy: v * H, f, land: x1 });
+  }
+}
+// 친 세기(0~1)와 방향으로 띄우기, 넘기기, 스매시를 정한다. 살살 치면 내 쪽에 뜨고, 세 번째에는 살살 쳐도 넘어간다
+function strike(b, q, i, H) {
+  const dir = i ? -1 : 1, speed = Math.hypot(q.vx, q.vy), power = clamp((speed / H - .25) / 1.5, 0, 1), still = q.kind === "hand" && speed < H * .4;
+  const lean = clamp((b.x - q.x) / (b.r + q.r) * .5 + (speed ? q.vx / speed : 0) * power * .9, -1, 1), back = q.vx * dir < -speed * .5;
+  const over = !still && (b.touch >= 2 || power > .2 && !back), smash = over && power > .6 && b.y < top - b.r * .3 && q.vy > -speed * .78;
+  return { still, power, over, smash, lean, depth: clamp(.5 + lean * dir * .6 + rnd(-.22, .22), 0, 1) };   // depth: 0이면 네트 바로 앞, 1이면 맨 뒤
+}
+function send(b, i, { power, smash, depth }, W, H) {   // 상대 쪽으로 넘긴다
+  const [lo, hi] = zone(1 - i, W), x1 = i ? hi - depth * (hi - lo) : lo + depth * (hi - lo);
+  rally++; b.sent = i; b.smash = smash; b.pace = Math.min(4, 1 + rally * .04 + rally * rally * .013);
+  smash ? fly(b, x1, .35, SMASH, true, H) : fly(b, x1, -kick(Math.max(.15, b.y / H - .16 + power * .24)), LOB, true, H);
+  if (n === 1 && !i) {   // 꼬꼬가 받을지 놓칠지: 스매시, 먼 곳, 긴 랠리일수록 잘 놓치고, 내가 앞서면 더 열심히 받는다
+    const miss = Math.random() < clamp(.1 + rally * .035 + (smash ? .45 : 0) + Math.abs(x1 - cpu.x) / (W * .14) * .2 - (score[0] - score[1]) * .05, .06, .9);
+    cpu.miss = miss; cpu.goal = Math.max(W * .785, x1 + (miss ? (x1 > W * .85 ? -1 : 1) * W * .1 : rnd(-.015, .015) * W));
+  }
 }
 function hit(b, q, i, W, H, now) {
-  // 풍선처럼 확 튀어 올랐다가 공기에 막혀 금방 느려지고 둥실 내려온다. 옆으로는 닿을 수 있는 곳까지만
-  const { still, power, rise, go } = strike(b, q, H), [lo, hi] = range(W, H);
-  if (still) { if (now < b.rest) return; b.rest = now + 1500; }   // 한 번 받친 공은 가만히 든 손을 지나 떨어진다. 휘두르면 언제든 칠 수 있다
-  b.vx = (clamp(b.x + go * (n > 1 ? 1 : .6) + rnd(-.03, .03) * H, lo, hi) - b.x) * SIDE; b.vy = -kick(rise / H) * H; b.free = now + 260; b.squash = .7 + power; b.spin = b.vx / b.r * .5 + rnd(-1, 1);
-  if (still) { sfx("bounce", { pan: b.x / W * 1.4 - .7, up: 0, len: .1 }); return say("톡 쳐요!", b.x, b.y - b.r * 1.7, now, "#fff"); }
-  const pass = b.last >= 0 && b.last !== i, save = q.kind === "foot" && b.y > floor - H * .34; b.last = i; rally++; touched++;
-  let d = 1, text = "";
-  if (pass) { d += 2; text = "나이스 패스!"; }
-  if (save) { d += 2; text = "발차기 세이브!"; }
-  if (b.big) d *= 2;
-  if (rally % 10 === 0) { d += 5; words.push({ streak: true, t: now }); beep([659, 784, 988, 1319], .07, "triangle", .22); }
-  score += d; if (text) say(text, b.x, b.y - b.r * 1.7, now, save ? "#8dff7a" : TINT[i]);
-  const color = i ? "blue" : "gold";
-  sfx("bounce", { pan: b.x / W * 1.4 - .7, up: (rally - 1) % 10, len: (b.big ? .3 : .18) + power * .12 }); if (power > .6) sfx("dodge", { pan: b.x / W * 1.4 - .7 }); if (save) sfx("star");
-  fx.hit({ x: (b.x + q.x) / 2, y: (b.y + q.y) / 2, W, H, r: b.r * (.45 + power * .4), color, big: save || pass || power > .75, now });
-  fx.score({ x: b.x, y: b.y - b.r, W, H, R: Math.min(W, H) * .075, d, text: "+" + d, player: 0, color, now });
+  const s = strike(b, q, i, H), pan = b.x / W * 1.4 - .7, color = i ? "blue" : "gold";
+  if (s.still) { if (now < b.rest) return; b.rest = now + 1200; } else b.touch++;   // 가만히 든 손은 한 번만 살짝 받쳐 준다
+  b.free = now + 260; b.squash = .7 + s.power;
+  if (s.over) {
+    b.x = i ? Math.max(b.x, net + b.r * .2) : Math.min(b.x, net - b.r * .2); send(b, i, s, W, H);
+    if (s.smash) { say("스매시!", b.x, b.y - b.r * 1.8, now, "#ff8a5c", 1.7); beep([988, 1319], .05, "square", .1); if (!reduced.matches) { fx.shakeT = .12; fx.shakeAmp = Math.min(W, H) * .012; } }
+    else if (rally % 5 === 0) say(rally + "번째! 더 빨라진다!", W / 2, H * .3, now, "#fff", 1.4);
+  } else {
+    const [lo, hi] = zone(i, W); b.smash = false;
+    fly(b, clamp(b.x + s.lean * H * .2, lo, hi), -kick(clamp(b.y / H - .08, .12, s.still ? .2 : .36)), LOB, false, H);
+  }
+  sfx("bounce", { pan, up: rally % 10, len: .18 + s.power * .12 }); if (s.power > .6) sfx("dodge", { pan });
+  fx.hit({ x: (b.x + q.x) / 2, y: (b.y + q.y) / 2, W, H, r: b.r * (.45 + s.power * .4), color, big: s.smash, now });
 }
-function drop(b, W, H, now) {
-  if (now < grace) { b.y = floor - b.r; b.vy = -kick(.4) * H; b.squash = 1; return; }   // 막 놓친 직후에는 한 번 봐준다
-  hearts--; rally = 0; grace = now + 1500; b.out = now; b.vy = -kick(.08) * H; b.vx *= .5; serve = Math.max(serve, now + 1300);
-  sfx("drop", { pan: b.x / W * 1.4 - .7 }); say("앗, 떨어졌다!", b.x, floor - H * .36, now, "#ff8a9c", 1.2);
+function point(b, now, W, H) {   // 풍선이 떨어진 쪽의 상대가 득점
+  const lose = b.side, win = 1 - lose, d = bell ? 2 : 1; score[win] += d; server = lose; b.out = now; b.vy = -kick(.06) * H; b.vx *= .4; b.f = LOB; serve = now + 1700;
+  if (cpu) cpu.joy = win ? now + 1500 : 0;
+  sfx("drop", { pan: b.x / W * 1.4 - .7 }); beep(win && n === 1 ? [392, 330] : [659, 784, 1047], .08, "triangle", .2);
+  say(who(win) + (n > 1 || win ? " 득점!" : "이스!"), W / 2, H * .3, now, TINT[win], 2);
   fx.hit({ x: b.x, y: floor - b.r * .5, W, H, r: b.r * .8, bomb: true, now });
-  fx.score({ x: b.x, y: floor - b.r * 2, W, H, R: Math.min(W, H) * .075, d: -1, text: "♥ -1", player: 1, now });
-  if (!hearts) over = now;
+  fx.score({ x: b.x, y: floor - b.r * 2, W, H, R: Math.min(W, H) * .075, d, text: "+" + d, player: win, color: win ? "blue" : "gold", now });
+  rally = 0;
+}
+function court(g, W, H, U) {
+  for (const i of [0, 1]) { g.fillStyle = i ? "#22b8ff55" : "#ffc41f55"; g.fillRect(i ? net : 0, floor, i ? W - net : net, H - floor); }
+  g.fillStyle = "#fff"; g.fillRect(0, floor - U * .004, W, U * .008);
+  // 비스듬히 본 네트: 앞 기둥(아래쪽)과 뒤 기둥(위쪽) 사이에 그물을 친다
+  const d = U * .042, up = U * .022, x = k => net - d + 2 * d * k, hi = k => top + up - 2 * up * k, lo = k => floor + up - 2 * up * k, mesh = k => hi(k) + (lo(k) - hi(k)) * .72;
+  const line = (list, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); list.forEach(([a, b, c, d]) => { g.moveTo(a, b); g.lineTo(c, d); }); g.stroke(); }, post = k => { const p = [[x(k), hi(k), x(k), lo(k)]]; line(p, U * .022, "#10195c"); line(p, U * .013, "#ff5a4e"); };
+  g.lineCap = "round"; post(1);
+  g.fillStyle = "#ffffff2e"; g.beginPath(); g.moveTo(x(0), hi(0)); g.lineTo(x(1), hi(1)); g.lineTo(x(1), mesh(1)); g.lineTo(x(0), mesh(0)); g.fill();
+  line([...[.25, .5, .75].map(k => [x(k), hi(k), x(k), mesh(k)]), ...Array.from({ length: 9 }, (_, i) => { const y = k => hi(k) + (mesh(k) - hi(k)) * (i + 1) / 9; return [x(0), y(0), x(1), y(1)]; })], U * .005, "#fffc");
+  post(0); const tape = [[x(0), hi(0), x(1), hi(1)]]; line(tape, U * .034, "#10195c"); line(tape, U * .022, "#fff");
 }
 run({
-  scene: "ball", field: "mugung", track: "balloon", duration: TIME, feet: true,
-  title: "공 지키기",
-  help: "<b>손과 발</b>로 공을 지켜라!",
-  tips: [["r3d/ball1", "손과 발로 톡"], ["r3d/ballbig", "큰 공 2배"], ["star", "발로 살리면 +2"]],
+  scene: "ball", field: "mugung", track: "balloon", duration: TIME,
+  title: "풍선 배구",
+  help: "<b>네트 너머로</b> 넘겨라!",
+  tips: [["r3d/pink", "휘둘러 넘기기"], ["hand", "살살 치면 띄우기"], ["burst", "높이서 세게 스매시"]],
   start(p, now) {
-    n = p; t0 = now; balls = []; before = Array.from({ length: p }, () => new Map()); trail = new Map(); score = rally = count = side = touched = level = over = grace = 0; hearts = HEARTS; serve = now + 500; floor = 0; feet = []; words = [];
+    n = p; t0 = now; ball = over = bell = null; before = Array.from({ length: p }, () => new Map()); trail = new Map(); score = [0, 0]; rally = count = floor = 0; server = n > 1 && Math.random() < .5 ? 1 : 0; serve = now + 900; feet = []; words = []; cpu = n > 1 ? null : { x: 0, goal: 0, hop: 0, joy: 0, miss: false };
   },
   draw(g, W, H, slots, now, dt) {
-    const el = (now - t0) / 1000, U = Math.min(W, H), alive = balls.filter(b => !b.out), done = el > TIME && !over;
-    if (done || over && now - over > 1500) return { title: done ? "끝까지 지켰다!" : n > 1 ? "함께 지킨 점수" : "지킨 점수", points: score + "점", stars: done ? hearts > 1 ? 3 : 2 : el > 30 ? 2 : 1 };
+    const el = (now - t0) / 1000, U = Math.min(W, H);
+    if (over && now - over > 1700) {
+      const [a, b] = score, points = a + " : " + b;
+      return n > 1 ? { title: a === b ? "무승부!" : who(+(b > a)) + " 승리!", points, stars: 3 } : { title: a > b ? "꼬꼬를 이겼다!" : a === b ? "무승부!" : "꼬꼬 승리!", points, stars: a > b ? 3 : a * 2 >= b ? 2 : 1 };
+    }
     // 바닥선은 시작할 때 서 있는 발 높이에 맞춘다. 발이 안 보이면 화면 맨 아래
     if (el < 1.5) for (const p of slots) if (p && p[27].v > .4 && p[28].v > .4) feet.push(Math.max(p[27].y, p[28].y, p[31].y, p[32].y));
     const want = feet.length ? clamp(feet.toSorted((a, b) => a - b)[feet.length >> 1] + U * .02, H * .78, H * .95) : H * .95; floor = floor ? floor + (want - floor) * Math.min(1, dt * 3) : want;
+    net = W * (n > 1 ? .5 : .67); top = H * .5;
+    const tall = cpu && Math.min(H * .42, W * .24), headY = floor - tall * .9;
+    if (cpu) cpu.x ||= cpu.goal = W * .85;
 
-    const lv = STAGE[n].findLast(a => el >= a[0])[1];
-    if (lv !== level) { level = lv; if (lv > 1) say(`공 ${lv}개!`, W / 2, H * .42, now, "#fff", 2); }
-    if (!over && now > serve) {
-      if (alive.filter(b => !b.big).length < lv) { put(false, W, H, now); serve = now + 1500; }
-      else if (el > BIG && !alive.some(b => b.big)) { put(true, W, H, now); serve = now + 1500; say("왕공 등장!", W / 2, H * .42, now, "#fff", 2); }
+    if (!bell && el > TIME - LAST) { bell = now; say("지금부터 2점!", W / 2, H * .44, now, "#fff", 1.8); beep([784, 988, 1175], .09, "triangle", .2); }
+    if (!over && !ball && el > TIME && (score[0] !== score[1] || el > TIME + 45)) over = now;   // 시간이 끝나도 하던 랠리는 마치고, 동점이면 한 점 더
+    if (!over && !ball && now > serve && slots.every(Boolean)) {
+      const [lo, hi] = zone(server, W), x = (lo + hi) / 2, r = U * .095;
+      ball = { x, y: -r, vx: 0, vy: LOB.fall * H, r, f: LOB, land: x, side: server, sent: -1, touch: 0, rest: 0, free: 0, squash: 0, pace: 1, skin: skins[count++ % 4], path: [] };
+      if (cpu && server) { cpu.goal = x; cpu.miss = false; }
+      say(el > TIME ? "마지막 한 점!" : who(server) + (n === 1 && !server ? "부터!" : " 서브!"), x, H * .44, now, TINT[server], 1.3);
     }
 
     const parts = slots.map(p => p ? body(p, U, H) : []); parts.forEach((list, i) => list.forEach(q => {   // 맞는 순간 손이 이미 느려졌어도 방금 휘두른 세기를 0.1초쯤 기억한다
       const old = before[i].get(q.key), k = Math.exp(-dt * 9); if (old && Math.hypot(old.vx, old.vy) * k > Math.hypot(q.vx, q.vy)) { q.vx = old.vx * k; q.vy = old.vy * k; }
     }));
-    const pace = dt * (1 + HASTE * Math.min(1, el / TIME));
-    for (const b of balls) {
-      const s = pace * (b.big ? .82 : 1);
-      b.vy += (FALL * H - b.vy) * (1 - Math.exp(-AIR * s)); b.vx *= Math.exp(-SIDE * s); b.x += b.vx * s; b.y += b.vy * s; b.a += b.spin * s; b.spin *= Math.exp(-s * .8); b.squash *= Math.exp(-dt * 7);
-      if (b.x < b.r || b.x > W - b.r) { b.x = clamp(b.x, b.r, W - b.r); b.vx *= -.7; }
-      if (b.out) { if (b.y > floor - b.r) { b.y = floor - b.r; b.vy *= -.45; } continue; }
-      if (!over && now > b.free && b.y > 0 && b.vy > -H * .1) {
-        let best = null, gap = 0;
-        parts.forEach((list, i) => list.forEach(q => { const d = near(b, before[i].get(q.key) || q, q) - b.r - q.r; if (d < gap) { gap = d; best = [q, i]; } }));
-        if (best) hit(b, ...best, W, H, now);
+    if (cpu) { const far = cpu.goal - cpu.x, most = W * .3 * dt; cpu.run = Math.abs(far) > W * .01; cpu.x += clamp(far, -most, most); cpu.hop *= Math.exp(-dt * 6); }
+    const b = ball;
+    if (b) {
+      const s = dt * b.pace, f = b.f;
+      b.vy += (f.fall * H - b.vy) * (1 - Math.exp(-f.air * s)); b.vx *= Math.exp(-f.side * s); b.x = clamp(b.x + b.vx * s, b.r, W - b.r); b.y += b.vy * s; b.squash *= Math.exp(-dt * 7);
+      b.path.push({ x: b.x, y: b.y, t: now }); while (now - b.path[0].t > 160) b.path.shift();
+      if (b.out) { if (b.y > floor - b.r) { b.y = floor - b.r; b.vy *= -.45; } if (now - b.out > 900) ball = null; }
+      else {
+        const side = +(b.x > net); if (side !== b.side) { b.side = side; b.touch = b.rest = 0; b.sent = -1; }
+        if (b.sent !== side && now > b.free && b.y > 0 && b.vy > -H * .1) {
+          if (cpu && side) {
+            if (b.y > headY - b.r * .6 && !cpu.miss && Math.abs(b.x - cpu.x) < tall * .42) {
+              const lead = score[0] - score[1], smash = rally > 1 && Math.random() < clamp(.22 + lead * .06, .1, .5); cpu.hop = 1; b.squash = 1; b.free = now + 260;
+              send(b, 1, { power: rnd(.2, .8), smash, depth: rnd(0, 1) }, W, H); sfx("bounce", { pan: .5, up: rally % 10, len: .22 }); if (smash) { say("꼬꼬 스매시!", W * .78, H * .3, now, "#ff8a5c", 1.3); sfx("dodge", { pan: .5 }); }
+              fx.hit({ x: b.x, y: b.y + b.r * .8, W, H, r: b.r * .6, color: "blue", big: false, now });
+            }
+          } else {
+            let best = null, gap = 0;
+            parts[side].forEach(q => { const d = near(b, before[side].get(q.key) || q, q) - b.r - q.r; if (d < gap) { gap = d; best = q; } });
+            if (best) hit(b, best, side, W, H, now);
+          }
+        }
+        if (b.y > floor - b.r && b.vy > 0) point(b, now, W, H);
       }
-      if (b.y > floor - b.r && b.vy > 0 && !over) drop(b, W, H, now);
     }
-    alive.forEach((a, i) => alive.slice(i + 1).forEach(b => {   // 공끼리 겹치면 옆으로 살짝 밀어낸다
-      const dx = b.x - a.x, lap = a.r + b.r - Math.hypot(dx, b.y - a.y); if (lap > 0) { const s = (dx < 0 ? -1 : 1) * lap * 5 * dt; a.x -= s; b.x += s; }
-    }));
-    before = parts.map(list => new Map(list.map(q => [q.key, q])));
-    balls = balls.filter(b => !b.out || now - b.out < 900); words = words.filter(w => now - w.t < 1300);
+    before = parts.map(list => new Map(list.map(q => [q.key, q]))); words = words.filter(w => now - w.t < 1300);
 
-    // 바닥: 공이 떨어질 자리를 그림자로 알려 주고, 급하면 빨갛게
-    const risk = alive.some(b => b.vy > 0 && b.y > floor - H * .36);
-    g.fillStyle = risk ? "#ff2f4e66" : "#2f9bff4d"; g.fillRect(0, floor, W, H - floor);
-    g.save(); g.setLineDash([U * .045, U * .03]); g.lineCap = "round"; for (const [w, c] of [[.016, "#10195c"], [.009, risk ? "#ff8fa0" : "#fff"]]) { g.lineWidth = U * w; g.strokeStyle = c; g.beginPath(); g.moveTo(0, floor); g.lineTo(W, floor); g.stroke(); } g.restore();
-    if (n > 1) { g.fillStyle = "#ffffff30"; g.fillRect(W / 2 - 2, 0, 4, floor); }
-    for (const b of alive) {
-      const down = b.vy > 0 ? clamp((b.y - H * .3) / (floor - H * .3), 0, 1) : 0, x = b.x + (b.vy > 0 ? b.vx * .3 : 0);
-      g.save(); g.translate(x, floor); g.scale(1, .26); g.fillStyle = down > .5 ? "#ff2f4e" : "#0a1238"; g.globalAlpha = .28 + down * .4; g.beginPath(); g.arc(0, 0, b.r * (.6 + down * .5), 0, 7); g.fill();
-      if (down > .35) { g.globalAlpha = down; g.lineWidth = b.r * .14; g.strokeStyle = "#ffe83d"; g.beginPath(); g.arc(0, 0, b.r * (2.3 - down), 0, 7); g.stroke(); } g.restore();
+    court(g, W, H, U);
+    if (b && !b.out) {   // 떨어질 자리: 가까워질수록 고리가 오므라든다
+      const down = clamp((b.y + H * .1) / (floor + H * .1), 0, 1), tint = b.smash ? "#ff3b2f" : TINT[+(b.land > net)];
+      g.save(); g.translate(b.land, floor); g.scale(1, .28); g.fillStyle = tint; g.globalAlpha = .35 + down * .3; g.beginPath(); g.arc(0, 0, b.r * .8, 0, 7); g.fill();
+      g.globalAlpha = 1; for (const [c, w] of [["#10195c", .26], [tint, .15]]) { g.lineWidth = b.r * w; g.strokeStyle = c; g.beginPath(); g.arc(0, 0, b.r * (2.5 - down * 1.6), 0, 7); g.stroke(); } g.restore();
     }
-    // 받을 수 있는 손과 든 발을 빛나는 구슬로 보여 준다
+    if (cpu) {
+      const joy = now < cpu.joy, calm = reduced.matches, bob = calm ? 0 : cpu.run ? Math.abs(Math.sin(now / 70)) * .05 : joy ? Math.abs(Math.sin(now / 110)) * .09 : Math.sin(now / 260) * .01;
+      fx.shadow(g, cpu.x, floor, tall * .34, tall * .07, .45);
+      g.save(); g.translate(cpu.x, floor - tall * (bob + cpu.hop * .16)); g.rotate(calm ? 0 : cpu.run ? Math.sin(now / 90) * .06 : 0); (joy ? cheer : kko)(g, 0, -tall * .48, 0, tall); g.restore();
+    }
+    // 칠 수 있는 손과 든 발을 빛나는 구슬로 보여 준다
     const lit = new Set();
     parts.forEach((list, i) => list.forEach(q => {
       const key = i + q.key, t = trail.get(key) || []; trail.set(key, t); lit.add(key);
@@ -130,20 +171,20 @@ run({
     }));
     for (const k of trail.keys()) if (!lit.has(k)) trail.delete(k);
 
-    for (const b of balls) {
-      const k = b.squash * (reduced.matches ? 0 : .16), size = b.r * 2.08; g.save(); if (b.out) g.globalAlpha = clamp(1 - (now - b.out - 400) / 500, 0, 1);
+    if (b) {
+      if (b.smash && !b.out) { g.save(); g.lineCap = "round"; b.path.forEach((q, k) => { if (!k) return; const o = b.path[k - 1], a = k / b.path.length; g.globalAlpha = a * .6; g.strokeStyle = a > .6 ? "#ffe83d" : "#ff6a2f"; g.lineWidth = b.r * 1.7 * a; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(q.x, q.y); g.stroke(); }); g.restore(); }
+      const calm = reduced.matches, k = calm ? 0 : b.squash * .16; g.save(); if (b.out) g.globalAlpha = clamp(1 - (now - b.out - 400) / 500, 0, 1);
       fx.shadow(g, b.x + b.r * .16, b.y + b.r * .22, b.r * 1.25, b.r * 1.25, .34);
-      g.translate(b.x, b.y); g.scale(1 + k, 1 - k); g.rotate(reduced.matches ? 0 : b.a); (b.big ? bigSkin : skins[b.look])(g, 0, 0, size, size); g.restore();
-      if (b.y < -b.r * .2 && !b.out) label(g, "▼", b.x, U * .175, U * .07, "#ffe83d");   // 위에서 곧 내려올 공
+      g.translate(b.x, b.y); g.scale(1 + k, 1 - k); g.rotate(calm ? 0 : clamp(b.vx / H * .5, -.6, .6)); b.skin(g, 0, b.r * .2, b.r * 2.6, b.r * 3.03); g.restore();
+      if (b.y < -b.r * .3 && !b.out) label(g, "▼", b.x, U * .175, U * .07, "#ffe83d");   // 위에서 곧 내려올 풍선
     }
     for (const w of words) {
-      const a = (now - w.t) / 1000; if (w.streak) { streak(g, W / 2, H * .24, U * .15, a, .9); continue; }
-      const size = U * .06 * w.size * (reduced.matches ? 1 : Math.min(1, .5 + a * 5)), wide = w.text.length * size * .5;
+      const a = (now - w.t) / 1000, size = U * .06 * w.size * (reduced.matches ? 1 : Math.min(1, .5 + a * 5)), wide = w.text.length * size * .5;
       g.save(); g.globalAlpha = Math.min(1, (1.3 - a) * 3); label(g, w.text, clamp(w.x, wide, W - wide), Math.max(U * .16, w.y - a * U * .05), size, w.color); g.restore();
     }
     slots.forEach((p, i) => { if (!p) label(g, "화면 안으로 와주세요", (i + .5) * W / n, H * .5, U * .05); });
     lastTen(g, W / 2, H * .72, Math.min(U * .22, W * .12), el - TIME + 10, 1.5);
-    scoreboard([score + "점", "♥".repeat(hearts) + "♡".repeat(HEARTS - hearts)], Math.max(0, Math.ceil(TIME - el)) + "초", TIME - el <= 10);
+    scoreboard(score, Math.max(0, Math.ceil(TIME - el)) + "초", TIME - el <= 10);
   }
 });
 </script></body></html>
