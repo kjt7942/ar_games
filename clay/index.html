@@ -5,25 +5,31 @@
 // 시험판: 카메라만으로 하는 조준이 실력으로 느껴지는지 확인한다
 import { run, beep, sfx, label, reduced } from "../motionkit.js";
 import { scoreboard, fx } from "../motionart.js";
+import { tracker } from "./aim.js";
 // 손맛을 맞추는 값. r은 접시 반지름(화면 짧은 쪽 기준), fly는 날아가는 시간(초), gap은 다음 접시까지(초)
-const TIME = 45, DWELL = .3, REACH = { x: 2.6, y: 2.2 }, LEAD = .12;   // DWELL: 겨눈 채 버티는 시간, REACH: 화면 끝에서 끝까지 손을 움직이는 폭(어깨너비 배수). 크면 덜 떨리고 팔은 더 뻗어야 한다. LEAD: 인식이 늦는 만큼(초) 손이 가던 쪽으로 앞당긴다
+const TIME = 45, DWELL = .3, REACH = { x: 2.6, y: 2.2 };   // DWELL: 겨눈 채 버티는 시간, REACH: 화면 끝에서 끝까지 손을 움직이는 폭(어깨너비 배수). 크면 덜 떨리고 팔은 더 뻗어야 한다. 떨림 보정 값은 aim.js에 있다
 const WAVES = [{ at: 0, r: .13, fly: 4.2, gap: 2.4, name: "큰 접시" }, { at: 15, r: .1, fly: 3.7, gap: 2.1, name: "중간 접시" }, { at: 30, r: .075, fly: 3.3, gap: 1.9, name: "작은 접시" }];
 const HOLD = 2, WARM = 12;   // 시작 전 떨림 재기: 고정 표적을 HOLD초 겨눈다. WARM초가 지나면 그냥 시작한다
-let begun, t0, plates, shards, shots, words, score, thrown, broken, next, wave, side, body, aim, seen, kick, still, held, shake, flip;
+let begun, t0, plates, shards, shots, words, score, thrown, broken, next, wave, side, body, aim, seen, kick, still, held, shake, flip, lastP;
+const hand = tracker();
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const say = (text, x, y, now, color = "#ffe83d", size = 1) => words.push({ text, x, y, color, size, t: now });
 
 // 어깨를 기준으로 든 손의 위치를 화면 전체에 펼친다. 몸 위치는 천천히 따라가서 조준점이 덜 떨린다
-function point(p, W, H, dt) {
+function point(p, W, H, now, dt) {
   if (!p) return null;
   const mx = (p[11].x + p[12].x) / 2, my = (p[11].y + p[12].y) / 2, u = Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), p[23].v > .5 ? ((p[23].y + p[24].y) / 2 - my) * .65 : 0, 1);
-  const k = body ? 1 - Math.exp(-dt / .3) : 1; body ??= { mx, my, u };
+  const k = body ? 1 - Math.exp(-dt / .8) : 1; body ??= { mx, my, u };
   body.mx += (mx - body.mx) * k; body.my += (my - body.my) * k; body.u += (u - body.u) * k;
   const hands = [15, 16].map(w => ({ w, v: p[w].v, x: (p[w].x + p[w + 4].x) / 2, y: (p[w].y + p[w + 4].y) / 2 })).filter(h => h.v > .4 && h.y < my + u * 1.35).sort((a, b) => a.y - b.y);
   if (!hands.length) return null;
-  const h = hands.find(h => h.w === side && h.y < hands[0].y + u * .5) || hands[0]; side = h.w;   // 쓰던 손을 유지한다
-  const q = p[h.w], lead = LEAD * Math.min(1, Math.hypot(q.dx, q.dy) / .15) * Math.min(W, H);   // 멈춰 있을 때는 앞당기지 않아 떨림이 커지지 않는다
-  return { x: clamp(.5 + ((h.x + q.dx * lead - body.mx) / body.u - (side === 16 ? .4 : -.4)) / REACH.x, 0, 1) * W, y: clamp(.5 + (h.y + q.dy * lead - body.my) / body.u / REACH.y, 0, 1) * H, hx: h.x, hy: h.y };
+  const h = hands.find(h => h.w === side && h.y < hands[0].y + u * .5) || hands[0]; if (h.w !== side) hand.clear(); side = h.w;   // 쓰던 손을 유지한다
+  if (p !== lastP) {   // 새 인식 결과가 나왔을 때만: 손목(두 배로 믿음)과 손가락 세 점의 평균. 손가락 하나가 튀어도 덜 흔들린다
+    lastP = p; let x = 0, y = 0; for (const [i, w] of [[0, 2], [2, 1], [4, 1], [6, 1]]) { x += p[h.w + i].rx * w / 5; y += p[h.w + i].ry * w / 5; }
+    hand.see({ x: (x - body.mx) / body.u, y: (y - body.my) / body.u }, now / 1000);
+  }
+  const q = hand.at(now / 1000); if (!q) return null;
+  return { x: clamp(.5 + (q.x - (side === 16 ? .4 : -.4)) / REACH.x, 0, 1) * W, y: clamp(.5 + q.y / REACH.y, 0, 1) * H, hx: h.x, hy: h.y };
 }
 function disc(g, x, y, r, tilt = 0) {
   g.save(); g.translate(x, y); g.rotate(tilt); g.lineWidth = r * .1; g.strokeStyle = "#5a1a00";
@@ -69,7 +75,7 @@ run({
   help: "<b>손</b>으로 접시를 겨눠라!",
   tips: [["hand", "겨누면 자동 발사"], ["star", "정중앙은 +3"]],
   start(p, now) {
-    begun = now; t0 = 0; plates = []; shards = []; shots = []; words = []; still = []; score = thrown = broken = held = kick = flip = side = 0; wave = null; body = aim = shake = null; seen = now;
+    begun = now; t0 = 0; plates = []; shards = []; shots = []; words = []; still = []; score = thrown = broken = held = kick = flip = side = 0; wave = null; body = aim = shake = lastP = null; hand.clear(); seen = now;
   },
   draw(g, W, H, slots, now, dt) {
     const U = Math.min(W, H), el = t0 ? (now - t0) / 1000 : 0;
@@ -78,9 +84,9 @@ run({
       const rate = broken / Math.max(1, thrown);
       return { title: `명중 ${broken}/${thrown}` + (shake === null ? "" : ` · 떨림 ${shake.toFixed(1)}%`) + (before === null ? "" : ` · 지난번 ${before}점`), points: score + "점", stars: rate > .8 ? 3 : rate > .5 ? 2 : 1 };
     }
-    const to = point(slots[0], W, H, dt);
-    if (to) { const k = aim ? 1 - Math.exp(-dt / .03) : 1; aim = { ...to, x: (aim?.x ?? to.x) + (to.x - (aim?.x ?? to.x)) * k, y: (aim?.y ?? to.y) + (to.y - (aim?.y ?? to.y)) * k }; seen = now; }
-    else if (now - seen > 300) aim = null;   // 잠깐 놓친 것은 그 자리에서 기다린다
+    const to = point(slots[0], W, H, now, dt);
+    if (to) { const k = aim ? 1 - Math.exp(-dt / .025) : 1; aim = { ...to, x: (aim?.x ?? to.x) + (to.x - (aim?.x ?? to.x)) * k, y: (aim?.y ?? to.y) + (to.y - (aim?.y ?? to.y)) * k }; seen = now; }
+    else if (now - seen > 300) { aim = null; hand.clear(); }   // 잠깐 놓친 것은 그 자리에서 기다린다
     kick *= Math.exp(-dt * 9);
 
     let fill = 0, on = false;
