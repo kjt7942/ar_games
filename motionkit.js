@@ -7,11 +7,11 @@ import { reel } from "./reel.js";
 export function smooth(old, p, dt, unit, base) {
   const k = hz => 1 / (1 + 1 / (2 * Math.PI * hz * dt));
   return p.map((q, i) => {
-    const o = old?.[i]; if (!o) return { ...q, dx: 0, dy: 0, rx: q.x, ry: q.y, rz: q.z };
+    const o = old?.[i]; if (!o) return { ...q, dx: 0, dy: 0, rx: q.x, ry: q.y };
     const sure = q.v < .5 ? .7 : 1, kd = k(5);
     const dx = o.dx + kd * ((q.x - o.x) / unit / dt - o.dx), dy = o.dy + kd * ((q.y - o.y) / unit / dt - o.dy);
     const a = k((base + 60 * Math.max(0, Math.hypot(dx, dy) - .15)) * sure);
-    return { x: o.x + a * (q.x - o.x), y: o.y + a * (q.y - o.y), v: o.v + .5 * (q.v - o.v), dx, dy, rx: q.x, ry: q.y, rz: q.z };   // rx, ry, rz: 보정하기 전 자리와 깊이(카메라에 가까울수록 작다)
+    return { x: o.x + a * (q.x - o.x), y: o.y + a * (q.y - o.y), v: o.v + .5 * (q.v - o.v), dx, dy, rx: q.x, ry: q.y };   // rx, ry: 보정하기 전 자리
   });
 }
 
@@ -107,7 +107,7 @@ export function run(game) {
     try {
       const found = await motion.detect(playing === true && players === 1 && seats[0]?.last > now - 500 && [W - seats[0].mx - seats[0].u * 3.2, W - seats[0].mx + seats[0].u * 3.2]);
       if (v.videoWidth !== W) return;
-      people = track(found.map(p => p.map(q => ({ x: (1 - q.x) * W, y: q.y * H, z: (q.z || 0) * W, v: q.visibility ?? 1 }))), W, H, (now - lastDet) / 1000);
+      people = track(found.map(p => p.map(q => ({ x: (1 - q.x) * W, y: q.y * H, v: q.visibility ?? 1 }))), W, H, (now - lastDet) / 1000);
       fps = fps * .9 + 100 / Math.max(now - lastDet, 1); lastDet = now;
       seenAt = now; seat(W, now);
     } catch (e) { console.error("자세 인식 실패", e); }
