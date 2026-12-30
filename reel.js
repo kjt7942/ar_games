@@ -26,6 +26,7 @@ const HITS = {   // 게임마다 맞았을 때의 뜻이 다르다
   laser: { bomb: ["지지직! 감전 완료", "레이저 맛집이네"] },
   wallfit: { gold: ["벽이랑 한 몸", "퍼즐 조각인 줄"], hit: ["벽 통과 자격증 보유"] },
   step: { hit: ["무대를 찢었다"] },
+  ball: { bomb: ["분명히 잡았는데…", "공이 나를 피했다"], gold: ["환상의 호흡", "발끝의 기적"], hit: ["국가대표 납시오", "공만 보고 산다"] },
 };
 const LOOK = { bomb: "drama", wild: "loop", kick: "loop", up: "loop" };   // 나머지는 "찰칵" 하고 멈춘다
 const FACE = { bomb: 1, gold: 1, hit: 1, calm: 1, close: 1 };             // 얼굴을 크게

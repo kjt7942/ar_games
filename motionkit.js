@@ -62,6 +62,9 @@ export function sfx(name, { pan = 0, len = .5, up = 0 } = {}) {
       add("sawtooth", .12, .28, 1.2, { hz, cut: ["bandpass", 4, 320, 900, 300] }); add("sawtooth", .12, .28, .9, { hz, cut: ["bandpass", 6, 2300, 1500, 900] });
     },
     star() { [1047, 1319, 1568, 2093, 2637].forEach((f, i) => add("sine", i * .055, .3, .22, { hz: [f] })); },
+    // 비치볼: 통통한 "퐁". 이어 칠수록 음이 올라간다
+    bounce() { const k = 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21][up % 10] / 12); add("sine", 0, len, .75, { hz: [150 * k, 330 * k, 262 * k] }); add("triangle", 0, len * .6, .22, { hz: [524 * k, 392 * k] }); add("noise", 0, .05, .7, { cut: ["bandpass", 1.5, 900, 420] }); },
+    drop() { add("sine", 0, .3, .8, { hz: [190, 55] }); add("noise", 0, .12, .6, { cut: ["lowpass", 1, 900, 200] }); add("triangle", .14, .5, .35, { hz: [392, 370, 196] }); },
     splat() { add("noise", 0, .24, .9, { cut: ["lowpass", 4, 1500, 180] }); add("sine", 0, .18, .5, { hz: [210, 70] }); }
   })[name]();
 }

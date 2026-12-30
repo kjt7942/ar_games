@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-ball.webp"><title>공 지키기</title></head><body>
+<script type="module">
+import { run, beep, sfx, label, reduced } from "../motionkit.js";
+import { picture, scoreboard, lettering, fx } from "../motionart.js";
+// 공이 떨어지는 빠르기는 G 하나로 정한다. .36이면 맨 위에서 바닥까지 처음 약 2.2초, 끝날 때는 HASTE만큼 빨라진다
+const TIME = 60, HEARTS = 3, G = .36, HASTE = .25, STAGE = { 1: [[0, 1], [26, 2]], 2: [[0, 1], [12, 2], [28, 3]] }, BIG = 44;
+const skins = [1, 2, 3].map(k => picture("r3d/ball" + k)), bigSkin = picture("r3d/ballbig"), streak = lettering("combo"), lastTen = lettering("lastten");
+const COLOR = ["blue", "pink", "orange"], TINT = ["#ffe23b", "#4ceeff"];
+let n, t0, balls, before, trail, score, hearts, rally, grace, serve, count, side, floor, feet, words, level, over, touched;
+const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const near = (p, a, b) => {   // 지난번 자리에서 지금 자리까지 이은 선과 공 사이 거리: 빨리 휘둘러도 놓치지 않게
+  const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+};
+// 공을 받을 수 있는 몸의 자리들. 다리는 들었을 때만 넣어서, 가만히 서 있는 발에 공이 저절로 튕기지 않게 한다
+function body(p, U, H) {
+  const out = [], sh = mid(p[11], p[12]), hip = mid(p[23], p[24]), u = Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), p[23].v > .5 ? (hip.y - sh.y) * .65 : 0, U * .1);
+  const add = (key, kind, q, r, from) => out.push({ key, kind, x: q.x, y: q.y, r: u * r, vx: (from.dx || 0) * U });
+  if (p[0].v > .4) add("head", "head", p[7].v > .3 && p[8].v > .3 ? mid(p[7], p[8]) : p[0], .46, p[0]);
+  for (const s of [0, 1]) {
+    const [shoulder, elbow, wrist, finger, hipAt, knee, ankle, toe, other] = [11, 13, 15, 19, 23, 25, 27, 31, 28].map((k, i) => p[i === 8 ? k - s : k + s]);
+    if (shoulder.v > .5) add("shoulder" + s, "body", shoulder, .22, shoulder);
+    if (wrist.v > .45) { add("hand" + s, "hand", mid(wrist, finger), .3, wrist); if (elbow.v > .45) add("arm" + s, "hand", mid(elbow, wrist), .2, wrist); }
+    const seen = ankle.v > .4 && ankle.y < H, up = seen && (other.v > .4 && other.y - ankle.y > u * .28 || ankle.dy < -.35), bent = knee.v > .5 && hipAt.v > .5 && knee.y - hipAt.y < u * .7;
+    if (seen && up) { add("foot" + s, "foot", mid(ankle, toe), .36, ankle); add("shin" + s, "foot", mid(knee, ankle), .24, ankle); }
+    if (knee.v > .5 && (up || bent)) add("knee" + s, "foot", knee, .3, knee);
+  }
+  return out;
+}
+const range = (W, H) => { if (n > 1) return [W * .1, W * .9]; const w = Math.min(W * .84, Math.max(W, H * 16 / 9) * .5); return [(W - w) / 2, (W + w) / 2]; };   // 혼자면 가운데만 쓴다
+function put(big, W, H, now) {
+  const [lo, hi] = range(W, H), r = Math.min(W, H) * (big ? .15 : .088); side = 1 - side;
+  balls.push({ x: n > 1 ? W * (side ? .7 : .3) + rnd(-.06, .06) * W : rnd(lo * .6 + hi * .4, lo * .4 + hi * .6), y: -r, vx: 0, vy: H * .06, r, big, look: count++ % 3, a: rnd(0, 6), spin: rnd(-1, 1), free: 0, squash: 0, last: -1 });
+  beep([660, 880], .07, "sine", .16);
+}
+const say = (text, x, y, now, color = "#ffe83d", size = 1) => words.push({ text, x, y, color, size, t: now });
+function hit(b, q, i, W, H, now) {
+  // 어디서 받든 거의 같은 높이까지 떠오른다. 옆으로는 맞은 자리와 손발이 움직인 쪽으로 가되, 닿을 수 있는 곳에 떨어지게 맞춘다
+  const top = H * .17 + b.r, rise = Math.max(b.y - top, H * .13), v = Math.sqrt(2 * G * H * rise), fly = v / (G * H) + Math.sqrt(2 * Math.max(H * .2, H * .7 - b.y + rise) / (G * H)), [lo, hi] = range(W, H);
+  const vx = (b.x - q.x) / (b.r + q.r) * H * .2 + clamp(q.vx * .3, -H * .22, H * .22) + rnd(-.05, .05) * H;
+  b.vx = (clamp(b.x + vx * fly, lo, hi) - b.x) / fly; b.vy = -v; b.free = now + 320; b.squash = 1; b.spin = b.vx / b.r * .7 + rnd(-.6, .6);
+  const pass = b.last >= 0 && b.last !== i, save = q.kind === "foot" && b.y > floor - H * .34; b.last = i; rally++; touched++;
+  let d = 1, text = "";
+  if (pass) { d += 2; text = "나이스 패스!"; }
+  if (save) { d += 2; text = "발차기 세이브!"; } else if (q.kind === "head" && !pass) { d += 1; text = "헤딩!"; }
+  if (b.big) d *= 2;
+  if (rally % 10 === 0) { d += 5; words.push({ streak: true, t: now }); beep([659, 784, 988, 1319], .07, "triangle", .22); }
+  score += d; if (text) say(text, b.x, b.y - b.r * 1.7, now, save ? "#8dff7a" : TINT[i]);
+  const color = i ? "blue" : "gold";
+  sfx("bounce", { pan: b.x / W * 1.4 - .7, up: (rally - 1) % 10, len: b.big ? .34 : .22 }); if (save) sfx("star");
+  fx.hit({ x: (b.x + q.x) / 2, y: (b.y + q.y) / 2, W, H, r: b.r * .6, color, big: save || pass, now });
+  fx.score({ x: b.x, y: b.y - b.r, W, H, R: Math.min(W, H) * .075, d, text: "+" + d, player: 0, color, now });
+}
+function drop(b, W, H, now) {
+  if (now < grace) { b.y = floor - b.r; b.vy = -Math.sqrt(2 * G * H * H * .4); b.squash = 1; return; }   // 막 놓친 직후에는 한 번 봐준다
+  hearts--; rally = 0; grace = now + 1500; b.out = now; b.vy = -H * .16; b.vx *= .5; serve = Math.max(serve, now + 1300);
+  sfx("drop", { pan: b.x / W * 1.4 - .7 }); say("앗, 떨어졌다!", b.x, floor - H * .36, now, "#ff8a9c", 1.2);
+  fx.hit({ x: b.x, y: floor - b.r * .5, W, H, r: b.r * .8, bomb: true, now });
+  fx.score({ x: b.x, y: floor - b.r * 2, W, H, R: Math.min(W, H) * .075, d: -1, text: "♥ -1", player: 1, now });
+  if (!hearts) over = now;
+}
+run({
+  scene: "ball", field: "mugung", track: "balloon", duration: TIME, feet: true,
+  title: "공 지키기",
+  help: "<b>온몸</b>으로 공을 지켜라!",
+  tips: [["r3d/ball1", "손·머리·발"], ["r3d/ballbig", "큰 공 2배"], ["star", "발로 살리면 +2"]],
+  start(p, now) {
+    n = p; t0 = now; balls = []; before = Array.from({ length: p }, () => new Map()); trail = new Map(); score = rally = count = side = touched = level = over = grace = 0; hearts = HEARTS; serve = now + 500; floor = 0; feet = []; words = [];
+  },
+  draw(g, W, H, slots, now, dt) {
+    const el = (now - t0) / 1000, U = Math.min(W, H), alive = balls.filter(b => !b.out), done = el > TIME && !over;
+    if (done || over && now - over > 1500) return { title: done ? "끝까지 지켰다!" : n > 1 ? "함께 지킨 점수" : "지킨 점수", points: score + "점", stars: done ? hearts > 1 ? 3 : 2 : el > 30 ? 2 : 1 };
+    // 바닥선은 시작할 때 서 있는 발 높이에 맞춘다. 발이 안 보이면 화면 맨 아래
+    if (el < 1.5) for (const p of slots) if (p && p[27].v > .4 && p[28].v > .4) feet.push(Math.max(p[27].y, p[28].y, p[31].y, p[32].y));
+    const want = feet.length ? clamp(feet.toSorted((a, b) => a - b)[feet.length >> 1] + U * .02, H * .78, H * .95) : H * .95; floor = floor ? floor + (want - floor) * Math.min(1, dt * 3) : want;
+
+    const lv = STAGE[n].findLast(a => el >= a[0])[1];
+    if (lv !== level) { level = lv; if (lv > 1) say(`공 ${lv}개!`, W / 2, H * .42, now, "#fff", 2); }
+    if (!over && now > serve) {
+      if (alive.filter(b => !b.big).length < lv) { put(false, W, H, now); serve = now + 1500; }
+      else if (el > BIG && !alive.some(b => b.big)) { put(true, W, H, now); serve = now + 1500; say("왕공 등장!", W / 2, H * .42, now, "#fff", 2); }
+    }
+
+    const parts = slots.map(p => p ? body(p, U, H) : []), pace = dt * (1 + HASTE * Math.min(1, el / TIME));
+    for (const b of balls) {
+      const s = pace * (b.big ? .82 : 1);
+      b.vy = Math.min(H * .55, b.vy + G * H * s); b.x += b.vx * s; b.y += b.vy * s; b.a += b.spin * s; b.squash *= Math.exp(-dt * 7);
+      if (b.x < b.r || b.x > W - b.r) { b.x = clamp(b.x, b.r, W - b.r); b.vx *= -.7; }
+      if (b.out) { if (b.y > floor - b.r) { b.y = floor - b.r; b.vy *= -.45; } continue; }
+      if (!over && now > b.free && b.vy > -H * .1) {
+        let best = null, gap = 0;
+        parts.forEach((list, i) => list.forEach(q => { const d = near(b, before[i].get(q.key) || q, q) - b.r - q.r; if (d < gap) { gap = d; best = [q, i]; } }));
+        if (best) hit(b, ...best, W, H, now);
+      }
+      if (b.y > floor - b.r && b.vy > 0 && !over) drop(b, W, H, now);
+    }
+    before = parts.map(list => new Map(list.map(q => [q.key, q])));
+    balls = balls.filter(b => !b.out || now - b.out < 900); words = words.filter(w => now - w.t < 1300);
+
+    // 바닥: 공이 떨어질 자리를 그림자로 알려 주고, 급하면 빨갛게
+    const risk = alive.some(b => b.vy > 0 && b.y > floor - H * .36);
+    g.fillStyle = risk ? "#ff2f4e66" : "#2f9bff4d"; g.fillRect(0, floor, W, H - floor);
+    g.save(); g.setLineDash([U * .045, U * .03]); g.lineCap = "round"; for (const [w, c] of [[.016, "#10195c"], [.009, risk ? "#ff8fa0" : "#fff"]]) { g.lineWidth = U * w; g.strokeStyle = c; g.beginPath(); g.moveTo(0, floor); g.lineTo(W, floor); g.stroke(); } g.restore();
+    if (n > 1) { g.fillStyle = "#ffffff30"; g.fillRect(W / 2 - 2, 0, 4, floor); }
+    for (const b of alive) {
+      const down = b.vy > 0 ? clamp((b.y - H * .3) / (floor - H * .3), 0, 1) : 0, x = b.x + (b.vy > 0 ? b.vx * .3 : 0);
+      g.save(); g.translate(x, floor); g.scale(1, .26); g.fillStyle = down > .5 ? "#ff2f4e" : "#0a1238"; g.globalAlpha = .28 + down * .4; g.beginPath(); g.arc(0, 0, b.r * (.6 + down * .5), 0, 7); g.fill();
+      if (down > .35) { g.globalAlpha = down; g.lineWidth = b.r * .14; g.strokeStyle = "#ffe83d"; g.beginPath(); g.arc(0, 0, b.r * (2.3 - down), 0, 7); g.stroke(); } g.restore();
+    }
+    // 받을 수 있는 손과 든 발을 빛나는 구슬로 보여 준다
+    const lit = new Set();
+    parts.forEach((list, i) => list.forEach(q => {
+      if (!/^(hand|foot|knee)/.test(q.key)) return;
+      const key = i + q.key, t = trail.get(key) || []; trail.set(key, t); lit.add(key);
+      while (t.length && now - t[0].t > 170) t.shift(); const z = t.at(-1); if (!z || z.x !== q.x || z.y !== q.y) t.push({ x: q.x, y: q.y, t: now }); else z.t = now;
+      fx.hand(g, t, U * (q.kind === "foot" ? .1 : .08), i === 1, 0, now);
+    }));
+    for (const k of trail.keys()) if (!lit.has(k)) trail.delete(k);
+
+    for (const b of balls) {
+      const k = b.squash * (reduced.matches ? 0 : .16), size = b.r * 2.08; g.save(); if (b.out) g.globalAlpha = clamp(1 - (now - b.out - 400) / 500, 0, 1);
+      fx.shadow(g, b.x + b.r * .16, b.y + b.r * .22, b.r * 1.25, b.r * 1.25, .34);
+      g.translate(b.x, b.y); g.scale(1 + k, 1 - k); g.rotate(reduced.matches ? 0 : b.a); (b.big ? bigSkin : skins[b.look])(g, 0, 0, size, size); g.restore();
+      if (b.y < -b.r * .2 && !b.out) label(g, "▼", b.x, U * .13, U * .06, "#ffe83d");   // 위에서 곧 내려올 공
+    }
+    for (const w of words) {
+      const a = (now - w.t) / 1000; if (w.streak) { streak(g, W / 2, H * .24, U * .15, a, .9); continue; }
+      const size = U * .06 * w.size * (reduced.matches ? 1 : Math.min(1, .5 + a * 5)), wide = w.text.length * size * .5;
+      g.save(); g.globalAlpha = Math.min(1, (1.3 - a) * 3); label(g, w.text, clamp(w.x, wide, W - wide), Math.max(U * .16, w.y - a * U * .05), size, w.color); g.restore();
+    }
+    slots.forEach((p, i) => { if (!p) label(g, "화면 안으로 와주세요", (i + .5) * W / n, H * .5, U * .05); });
+    lastTen(g, W / 2, H * .72, Math.min(U * .22, W * .12), el - TIME + 10, 1.5);
+    scoreboard([score + "점", "♥".repeat(hearts) + "♡".repeat(HEARTS - hearts)], Math.max(0, Math.ceil(TIME - el)) + "초", TIME - el <= 10);
+  }
+});
+</script></body></html>

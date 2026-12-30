@@ -561,8 +561,8 @@ export const fx = {
 export const stage = {
   mount(game) {
     const scene = game.scene || game.track;
-    document.body.style.setProperty("--field", `url(${dir}${scene}-field.webp)`);
-    const edge = scene === "balloon" ? ["pink","blue","violet"] : scene === "fruit" ? ["apple","grapes","berry"] : [];
+    document.body.style.setProperty("--field", `url(${dir}${game.field || scene}-field.webp)`);
+    const edge = scene === "balloon" ? ["pink","blue","violet"] : scene === "fruit" ? ["apple","grapes","berry"] : [], spare = { mugung: "star", ball: "r3d/ball2" }[scene] || "brick";
     document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
     document.body.innerHTML = `<canvas></canvas>
       <div id="hud" hidden>
@@ -573,7 +573,7 @@ export const stage = {
       </div>
       <button id="quit" aria-label="그만하기">${img("quit")}</button>
       <div id="menu">
-        ${img(scene + "-king","king")}${img(edge[2] || (scene === "mugung" ? "star" : "brick"),"fore")}${img(edge[0] || (scene === "mugung" ? "star" : "brick"),"fore right")}
+        ${img(scene + "-king","king")}${img(edge[2] || spare,"fore")}${img(edge[0] || spare,"fore right")}
         <a href="../" class="home" aria-label="AR 게임즈">${img("home")}</a>
         <div class="picker">
           <h1 aria-label="${game.title}"><canvas width="1200" height="292" aria-hidden="true"></canvas></h1>
