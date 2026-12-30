@@ -53,12 +53,24 @@ main u{position:absolute;left:0;right:0;top:30%;height:2.4em;background:linear-g
 main .now:active,.arr:active,.who button:active{scale:.97}:is(main,.who,.deck) button:focus-visible{outline:.9em solid #ffe83d;outline-offset:.3em}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9;background:#06235c}
 body:has(iframe)>:not(iframe,.hand){display:none}
+/* 하는 법 */
+#howBtn{position:absolute;z-index:3;left:50%;translate:-50%;bottom:19.5em;height:9.6em;padding:0 2.8em 0 1em;border-radius:9em;display:flex;align-items:center;gap:1.1em;white-space:nowrap;border:.6em solid #fff;background:#0f2587;box-shadow:0 .7em 0 #081650;transition:scale .15s}
+#howBtn i{width:1.4em;height:1.4em;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:4.9em;background:#ffe83d;color:#0f2587}#howBtn span{font-size:4.2em}#howBtn:active{scale:.94}
+#how{position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.4em;padding:max(2em,env(safe-area-inset-top)) max(4em,env(safe-area-inset-right)) max(2em,env(safe-area-inset-bottom)) max(4em,env(safe-area-inset-left));background:linear-gradient(#123a9cf5,#0a1f63fa);overflow:auto}
+#how h2{margin:0;font-size:7.4em;color:#ffe83d}#how>p{margin:0;font-size:4.4em}
+#how ol{display:flex;gap:2.4em;margin:0;padding:0;list-style:none;width:100%;max-width:172em}#how li{flex:1 1 0;min-width:0;padding:1em 1.4em 2em;border-radius:3em;background:#ffffff1f;border:.4em solid #ffffff59}
+#how canvas{display:block;width:100%;max-height:39em;object-fit:contain}#how b,#how li span{display:block}#how b{font-size:4.1em;line-height:1.25}#how li span{margin-top:.35em;font-size:3.3em;font-weight:700;line-height:1.35;color:#cfe4ff}
+#how b i{display:inline-grid;place-items:center;width:1.35em;height:1.35em;margin-right:.35em;border-radius:50%;font-style:normal;font-size:.85em;background:#ffe83d;color:#0f2587}
+#how footer{display:flex;gap:3em}#how button{height:2.3em;padding:0 1.5em;border-radius:2em;font-size:4.8em;border:.12em solid #fff;background:#4d6bc4;box-shadow:0 .16em 0 #14265e}#how .go{background:linear-gradient(#ffd54a,#ff9d1e);box-shadow:0 .16em 0 #a9560a;color:#5a2a00}
+#how button:focus-visible,#howBtn:focus-visible{outline:.9rem solid #ffe83d;outline-offset:.2rem}
+@media(max-aspect-ratio:1/1){#how{gap:2.6em}#how ol{flex-direction:column}#how li{flex:none;display:flex;align-items:center;gap:1.6em;padding:1em 2em 1em 1em;text-align:left}#how canvas{width:36em;flex:none}#how b{font-size:4.8em}#how li span{font-size:3.9em}}
 /* 손 조작 */
 .hand{position:fixed;z-index:10;pointer-events:none}.hand[hidden]{display:none!important}
 #mirror{left:max(2em,env(safe-area-inset-left));bottom:max(2em,env(safe-area-inset-bottom));width:34em;border-radius:2.4em;overflow:hidden;background:#06235c;border:.5em solid #fff;box-shadow:0 1em 2em #0a1c5a77}
 #mirror video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;transform:scaleX(-1)}
 #mirror i{position:absolute;border:3px solid #ff3d7f;border-radius:50%;box-shadow:0 0 0 2px #fff}#mirror i[hidden]{display:none}
 #mirror p{margin:0;padding:.35em .2em .45em;font-size:2.5em}
+body:has(#how) #mirror{width:24em}body:has(#how) #mirror p{display:none}
 #cursor{left:0;top:0;width:15em;height:15em;margin:-7.5em;border-radius:50%;display:grid;place-items:center;
   background:radial-gradient(#fff 56%,#0000 58%),conic-gradient(#ff3d7f calc(var(--p,0)*360deg),#0f2587aa 0);box-shadow:0 .8em 1.6em #0a1c5a88}
 #cursor img{width:52%}
@@ -130,13 +142,14 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));bott
 <button data-game="diner" class="trial" style="--f:url(img/ar/fruit-field.webp)"><img src="img/ar/octopus.webp" alt="" style="width:18em;left:8%;top:10%"><img src="img/ar/crab.webp" alt="" style="width:14em;right:8%;top:20%"><img src="img/ar/peach.webp" alt="" style="width:8em;left:calc(50% - 1em);top:6%"><b>몬스터 식당</b><span>온몸으로 요리! 1분</span></button>
 <button data-game="copycat" data-max="3" data-kind="🎉 파티" class="trial" style="--f:url(img/ar/mugung-field.webp)"><img src="img/ar/moti-run.webp" alt="" style="width:54%;left:0;top:14%"><img src="img/ar/kko-proud.webp" alt="" style="width:52%;right:0;top:13%"><b>따라쟁이 눈덩이</b><span>포즈 외워 이어 하기!</span></button>
 <button data-game="hipwrite" data-max="3" data-kind="🎉 파티" class="trial" style="--f:url(img/ar/balloon-field.webp)"><img src="img/ar/kko-back.webp" alt="" style="width:66%;left:17%;top:9%"><b>엉덩이 글씨 퀴즈</b><span>실룩실룩 무슨 글자?</span></button>
-</main><button class="arr" id="prev" data-hold="1000" aria-label="이전 게임"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button><button class="arr" id="next" data-hold="1000" aria-label="다음 게임"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button><div class="dots" aria-hidden="true"></div></section>
+</main><button id="howBtn" aria-haspopup="dialog"><i>?</i><span>하는 법</span></button><button class="arr" id="prev" data-hold="1000" aria-label="이전 게임"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button><button class="arr" id="next" data-hold="1000" aria-label="다음 게임"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button><div class="dots" aria-hidden="true"></div></section>
 <p><span>폰을 세워 두고 2~3걸음 물러나세요 · 영상은 기기 밖으로 나가지 않아요</span></p>
 <div id="inst" role="dialog" aria-live="polite"><img src="icons/icon-192.png" alt=""><div class="tx"><b id="instT">앱으로 설치하기</b><p id="instP"></p></div><div class="bt"><button class="ok" id="instOk">설치</button><button class="no" id="instNo">나중에</button><button class="no" id="instHave">이미 설치했어요</button></div></div>
 <button id="exit" aria-label="게임 종료" title="게임 종료"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
 <div id="mirror" class="hand" hidden><video id="cam" playsinline muted></video><i hidden></i><p role="status"></p></div>
 <div id="cursor" class="hand" hidden><img src="img/ar/hand.webp" alt=""></div>
 <script src="handpick.js"></script>
+<script src="howto.js"></script>
 <script>
 // 마지막에 고른 인원을 기억한다
 let players = "1"; try { const n = localStorage.getItem("arPlayers"); if (/^[123]$/.test(n)) players = n; } catch (e) {}
@@ -151,7 +164,7 @@ function turn(to) {
 }
 const show = name => turn(cards.findIndex(b => b.dataset.game === name));
 document.querySelector("#prev").onclick = () => turn(at - 1); document.querySelector("#next").onclick = () => turn(at + 1);
-addEventListener("keydown", e => { if (!document.querySelector("iframe") && /^Arrow(Left|Right)$/.test(e.key)) turn(at + (e.key === "ArrowLeft" ? -1 : 1)); });
+addEventListener("keydown", e => { if (!document.querySelector("iframe,#how") && /^Arrow(Left|Right)$/.test(e.key)) turn(at + (e.key === "ArrowLeft" ? -1 : 1)); });
 let from = null, swiped = false; const deck = document.querySelector("main");
 deck.addEventListener("pointerdown", e => { from = e.clientX; swiped = false; });
 addEventListener("pointerup", e => { if (from !== null && Math.abs(e.clientX - from) > 40) { swiped = true; turn(at + (e.clientX < from ? 1 : -1)); } from = null; });
@@ -170,12 +183,14 @@ cards.forEach(b => b.onclick = () => {
   history.pushState({ game: name }, ""); document.body.append(f); f.focus();
   window.goatcounter?.count?.({ path: `/ar_games/${name}/`, title: b.querySelector("b").textContent });
 });
+// 카드의 "하는 법". 못 하는 인원이면 설명만 보여 준다
+document.querySelector("#howBtn").onclick = () => { const b = cards[at]; howto.open(b.dataset.game, b.querySelector("b").textContent, +players, !b.disabled && (() => { swiped = false; b.click(); })); };
 window.quitGame = () => history.back();
 // 게임 종료: 창을 닫는다. 브라우저가 막으면 인사 화면으로 옮겨 카메라와 화면 켜짐을 확실히 끈다
 document.querySelector("#exit").onclick = () => { window.close(); setTimeout(() => location.replace("bye.html"), 200); };
 // 자동 업데이트: 켜 둔 사이 새 버전이 올라왔으면 메인 화면에서 다시 불러온다. 게임 중이거나 손 조작 중이면(전체 화면이 풀리므로) 다음으로 미룬다
 async function update() {
-  const idle = () => !document.hidden && !document.querySelector("iframe") && !motion.hands;
+  const idle = () => !document.hidden && !document.querySelector("iframe,#how") && !motion.hands;
   try {
     if (!idle()) return;
     const at = Date.parse((await fetch("./", { method: "HEAD", cache: "no-store" })).headers.get("last-modified"));

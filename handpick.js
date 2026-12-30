@@ -100,8 +100,9 @@
   const buttons = () => {
     const f = $("iframe"), menu = f?.contentDocument?.querySelector("#menu"), go = f?.contentDocument?.querySelectorAll("#go:enabled,#skip,#save.film:enabled");
     if (go?.length) return [...go];   // 리듬그리기 시작 단추(시작한 뒤에는 게임이 손을 직접 읽는다), 명장면 저장과 넘기기
+    const how = $("#how"); if (how && !f) return [...how.querySelectorAll("button")];   // 하는 법이 떠 있으면 그 안의 단추만 고른다
     if (f && (!menu || "loading" in menu.dataset)) return [];
-    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main .now:enabled,.arr,#exit"))].filter(b => b.getClientRects().length);
+    return [...(f ? menu.querySelectorAll(".actions>*") : document.querySelectorAll(".who [aria-pressed=false],main .now:enabled,#howBtn,.arr,#exit"))].filter(b => b.getClientRects().length);
   };
   // 버튼 둘레까지 넓혀서 가장 가까운 것을 고른다. 고르던 버튼은 조금 우대해 경계에서 깜빡이지 않게 한다
   function under(list) {
@@ -136,7 +137,7 @@
     requestAnimationFrame(frame);
     const list = buttons(), dt = Math.min(now - prev, 100); prev = now;
     const ready = list.length > 0 && loaded && video.readyState > 1;
-    const at = list.length ? $("iframe") || document : null;   // 지금 고르는 화면
+    const at = list.length ? $("iframe") || $("#how") || document : null;   // 지금 고르는 화면
     if (at !== screen) { screen = at; calm = now + GRACE; aim = null; pick(null, now); }
     box.hidden = !list.length; cursor.hidden = !ready || !aim;
     if (!ready) return pick(null, now);
