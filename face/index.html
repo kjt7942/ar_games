@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><link rel="icon" href="../img/ar/star.webp"><title>얼굴 표정 배틀 (시제품)</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#1d1433;color:#fff;font-family:system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+video{position:fixed;width:2px;height:2px;opacity:0;pointer-events:none}
+.panel{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2.6vh;padding:4vw;text-align:center;background:radial-gradient(ellipse at 50% 40%,#5b2a86d9,#1d1433ee 80%)}
+.panel[hidden]{display:none}
+h1,h2{font-size:min(8vh,10vw);font-weight:950;color:#ffe45c;text-shadow:0 .08em #b83b6b,0 .16em .3em #0008}
+.panel p{font-size:min(3.4vh,4.6vw);line-height:1.5;text-wrap:balance;word-break:keep-all}
+.big{font-size:min(11vh,16vw)}
+#score{font-size:min(11vh,15vw);font-weight:950;font-variant-numeric:tabular-nums}
+.row{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+button{font:900 min(4vh,5.4vw) system-ui,sans-serif;padding:.6em 1.3em;border:0;border-radius:999px;cursor:pointer;color:#fff;background:#6d55a8;box-shadow:0 .18em #0006;touch-action:manipulation}
+button.go{color:#4a1d12;background:linear-gradient(#ffe45c,#ffa83d)}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button:disabled{opacity:.6;cursor:wait}
+#quit{position:fixed;top:max(10px,env(safe-area-inset-top));right:10px;font-size:14px;background:#0009;display:none}
+</style></head><body>
+<video playsinline muted></video><canvas></canvas>
+<button id="quit" aria-label="일시정지">⏸ 잠깐</button>
+<div id="start" class="panel"><div class="big">😮🥟😉</div><h1>얼굴 표정 배틀</h1><p id="msg" role="status">폰을 가까이 두고 얼굴을 비춰 주세요 · 표정으로 즐기는 60초 배틀!</p><p>입 벌려 간식은 냠냠, 💣 폭탄은 입 꾹!</p><div class="row"><button class="go" id="go">시작</button><button class="leave">나가기</button></div></div>
+<div id="pause" class="panel" role="dialog" aria-label="일시정지" hidden><h2>잠깐 쉬는 중</h2><p id="pauseMsg"></p><div class="row"><button class="go" id="resume">계속하기</button><button class="leave">나가기</button></div></div>
+<div id="result" class="panel" role="dialog" aria-label="결과" hidden><h2>배틀 끝!</h2><div id="stars" class="big"></div><div id="score"></div><p id="detail"></p><div class="row"><button class="go" id="retry">다시 하기</button><button class="leave">로비로</button></div></div>
+<script type="module">
+// beep·sfx는 motionkit의 run()을 거쳐야 소리가 난다(안에서만 소리 장치를 받는다). 그래서 효과음은 여기서 따로 만든다
+import { label, reduced, soundtrack } from "../motionkit.js";
+import { pickSong } from "../songs.js";
+const $ = s => document.querySelector(s), c = $("canvas"), g = c.getContext("2d"), v = $("video"), msg = $("#msg");
+const DURATION = 60, STAGE = 20, SLOT = STAGE / 6, HOLD = .35;
+const pic = src => Object.assign(new Image(), { src: `../img/ar/${src}.webp` });
+const SNACKS = [pic("apple"), pic("banana"), pic("berry"), pic("peach"), null, null];   // null = 직접 그리는 만두
+const GOLD = pic("r3d/gold"), BOMB = pic("r3d/bomb");
+const MISSIONS = [
+  ["😮", "입 크게 아~!", b => b.jawOpen / .45],
+  ["😲", "눈썹 번쩍!", b => b.browInnerUp / .35],
+  ["😉", "윙크 한 번!", b => Math.min(Math.abs(b.eyeBlinkLeft - b.eyeBlinkRight) / .32, Math.max(b.eyeBlinkLeft, b.eyeBlinkRight) / .45)],
+  ["😁", "활짝 웃어요!", b => (b.mouthSmileLeft + b.mouthSmileRight) / 2 / .45],
+  ["😗", "입술 쭉~ 오리입!", b => b.mouthPucker / .42]
+];
+
+// ── 효과음 ──
+let ac;
+function tone(hz, len, { type = "triangle", vol = .25, at = 0, to = hz } = {}) {
+  const o = ac.createOscillator(), e = ac.createGain(), t = ac.currentTime + at;
+  o.type = type; o.frequency.setValueAtTime(hz, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+  e.gain.setValueAtTime(vol, t); e.gain.exponentialRampToValueAtTime(.001, t + len);
+  o.connect(e).connect(ac.destination); o.start(t); o.stop(t + len);
+}
+const sfx = name => ac && ({
+  bite() { [0, .06].forEach(at => tone(420, .05, { type: "square", to: 110, at })); tone(220, .18, { type: "sawtooth", to: 330, at: .12, vol: .15 }); },
+  boom() { tone(160, .5, { type: "sawtooth", to: 35, vol: .4 }); tone(90, .45, { type: "square", to: 30, vol: .25 }); },
+  star() { [1047, 1319, 1568, 2093].forEach((f, i) => tone(f, .25, { type: "sine", at: i * .06, vol: .18 })); },
+  tick() { tone(660, .12); }
+})[name]();
+
+// ── 카메라와 얼굴 인식 ── 메인 화면 안에서 열리면 카메라·소리를 빌려 쓴다(카메라를 끄는 것도 메인 화면 몫)
+const lobby = parent !== window && parent.motion ? parent : null;
+async function camera() {
+  if (lobby) await lobby.motion.open();
+  else if (!navigator.mediaDevices) throw Error("이 브라우저에서는 카메라를 쓸 수 없어요. Chrome으로 열어주세요.");
+  else if (v.srcObject?.active) return v.play();
+  v.srcObject = lobby ? lobby.motion.video.srcObject : await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
+  await v.play();
+}
+let worker, delegate = "", busy = false, fails = 0, face = null, shapes = null, seen = 0, everSeen = false, woke = 0;
+const ask = (m, img) => new Promise((ok, no) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = ({ data }) => { port1.close(); data.err ? no(Error(data.err)) : ok(data.r); }; worker.postMessage({ ...m, img }, img ? [port2, img] : [port2]); });
+const within = (ms, job) => { let id; return Promise.race([job, new Promise((_, no) => id = setTimeout(() => no(Error("응답 없음")), ms))]).finally(() => clearTimeout(id)); };
+async function wake(safe) {
+  worker?.terminate(); const w = worker = new Worker("facework.js"), broken = new Promise((_, no) => w.onerror = () => no(Error("얼굴 인식을 불러오지 못했어요.")));
+  const r = await within(40000, Promise.race([ask({ load: 1, safe }, await createImageBitmap(v)), broken]));
+  delegate = r.name; fails = 0; woke = performance.now(); console.info("얼굴 인식:", r.name, r.ms + "ms");
+}
+// 인식기가 멈추거나 계속 실패하면 느려도 안전한 CPU로 새로 띄운다
+async function look() {
+  if (busy || !delegate || v.readyState < 2 || !v.videoWidth) return; busy = true;
+  try {
+    const w = Math.min(640, v.videoWidth), img = await createImageBitmap(v, { resizeWidth: w, resizeHeight: Math.round(v.videoHeight * w / v.videoWidth) });
+    const r = await within(3000, ask({}, img)), t = performance.now();
+    fails = 0;
+    if (r.landmarks) { face = r.landmarks; shapes = r.blendshapes; seen = t; everSeen = true; }
+    else if (t - seen > 400) face = shapes = null;
+    // 폰 GPU는 오류 없이 "얼굴 없음"만 돌려줄 때가 있어, 한 번도 못 봤으면 CPU로 바꿔 본다
+    if (!everSeen && delegate === "GPU" && t - woke > 6000) await wake(true);
+  } catch (e) {
+    console.error("얼굴 인식 실패", e);
+    if (/응답 없음/.test(e.message) || ++fails > 5) await wake(true).catch(err => console.error(err));
+  } finally { busy = false; }
+}
+
+// ── 게임 ──
+let W = 1, H = 1, mode = "idle", time = 0, score, combo, bites, wins, items, parts, pops, spawnIn, order, card, stageNo, mouth = null, chomp = 0, hurt = 0, backing, counted;
+const U = () => Math.min(W, H);
+const fit = () => { const k = Math.max(W / v.videoWidth, H / v.videoHeight); return { w: v.videoWidth * k, h: v.videoHeight * k, x: (W - v.videoWidth * k) / 2, y: (H - v.videoHeight * k) / 2 }; };
+const screen = p => { const f = fit(); return { x: W - (f.x + p.x * f.w), y: f.y + p.y * f.h }; };   // 거울 좌표
+const stageAt = t => Math.min(2, Math.floor(t / STAGE));
+function reset() {
+  time = score = combo = bites = wins = chomp = hurt = 0; items = []; parts = []; pops = []; spawnIn = .8; card = null; stageNo = -1; counted = 4;
+  order = [...MISSIONS.keys()].sort(() => Math.random() - .5);
+}
+function music(on) {
+  backing?.stop(); backing = null; if (!on) return;
+  const song = pickSong(); backing = soundtrack(ac, song.id, ac.currentTime + .05, 60 / song.bpm, Math.round(DURATION * song.bpm / 60));
+}
+function burst(x, y, colors, n) {
+  if (reduced.matches) return;
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, s = U() * (.2 + Math.random() * .6); parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - U() * .25, life: 1, color: colors[i % colors.length], r: U() * (.006 + Math.random() * .01) }); }
+}
+const pop = (text, x, y, color) => pops.push({ text, x, y, color, life: 1 });
+
+function spawn() {
+  const roll = Math.random(), kind = roll < .2 ? "bomb" : roll < .32 ? "gold" : "snack", side = Math.random();
+  items.push({ kind, img: kind === "bomb" ? BOMB : kind === "gold" ? GOLD : SNACKS[Math.floor(Math.random() * SNACKS.length)], x0: W * side, y0: -U() * .1, bend: (.5 - side) * W * .3, age: 0, tx: mouth.x, ty: mouth.y, x: W * side, y: -U() * .1, spin: (Math.random() - .5) * 2 });
+}
+// 1.8초 동안 휘어 날아와 입 앞에서 잠깐 머문 뒤 떨어진다. 막판에는 따라오지 않아 고개를 돌려 피할 수 있다
+const FLY = 1.8;
+function eating(dt) {
+  if ((spawnIn -= dt) <= 0 && mouth && time % STAGE < STAGE - 2.2) { spawn(); spawnIn = time < STAGE ? 1.25 : 1; }
+  items = items.filter(it => {
+    const bomb = it.kind === "bomb", hang = bomb ? .3 : .55; it.age += dt;
+    const u = Math.min(1, it.age / FLY), e = u * (2 - u), fall = Math.max(0, it.age - FLY - hang);
+    if (mouth && u < .7) { it.tx = mouth.x; it.ty = mouth.y; }
+    it.x = it.x0 + (it.tx - it.x0) * e + it.bend * Math.sin(Math.PI * u);
+    it.y = it.y0 + (it.ty - it.y0) * e - U() * .12 * Math.sin(Math.PI * u) + fall * fall * H * 1.2;
+    if (mouth && shapes && Math.hypot(it.x - mouth.x, it.y - mouth.y) < mouth.size * (bomb ? .22 : .3) && shapes.jawOpen > (bomb ? .22 : .28)) {
+      if (bomb) { score = Math.max(0, score - 10); combo = 0; hurt = 1; sfx("boom"); burst(mouth.x, mouth.y, ["#ff3b30", "#ff8a3d", "#ffd0c2"], 40); pop("앗 매워! -10", mouth.x, mouth.y - mouth.size * .5, "#ff6b5e"); }
+      else {
+        combo++; bites++; const add = (it.kind === "gold" ? 25 : 10) * (combo >= 5 ? 2 : 1); score += add; chomp = 1; sfx(it.kind === "gold" ? "star" : "bite");
+        burst(mouth.x, mouth.y, ["#ffe45c", "#ff8fc7", "#8ff0ff", "#fff"], it.kind === "gold" ? 36 : 20); pop(`냠! +${add}`, mouth.x, mouth.y - mouth.size * .5, "#ffe45c");
+      }
+      return false;
+    }
+    if (it.y < H + U() * .15) return true;
+    if (!bomb) combo = 0;
+    return false;
+  });
+}
+function missions(dt) {
+  const n = Math.floor((time - STAGE) / SLOT);
+  if (card?.n !== n) { card = { n, m: MISSIONS[order[n % order.length]], hold: 0, done: false }; sfx("tick"); }
+  if (card.done || !shapes) return;
+  card.hold = card.m[2](shapes) > 1 ? card.hold + dt : Math.max(0, card.hold - dt * 2);
+  if (card.hold >= HOLD) { card.done = true; wins++; score += 20; sfx("star"); burst(W / 2, H * .24, ["#ffe45c", "#ff5fa2", "#5ce1ff", "#8dff7a"], 60); pop("성공! +20", W / 2, H * .42, "#8dff7a"); }
+}
+function step(dt) {
+  if (!face) return;   // 얼굴이 안 보이면 시간도 멈춘다
+  time += dt;
+  if (time >= DURATION) return finish();
+  const s = stageAt(time);
+  if (s !== stageNo) { stageNo = s; items = []; card = null; spawnIn = .8; pop(s === 1 ? "표정 미션!" : "입 벌려 냠냠!", W / 2, H * .55, "#fff"); }
+  const left = Math.ceil(DURATION - time); if (left <= 3 && left < counted) { counted = left; sfx("tick"); }
+  s === 1 ? missions(dt) : eating(dt);
+}
+function finish() {
+  mode = "done"; music(false); sfx("star"); $("#quit").style.display = "none";
+  const stars = score >= 350 ? 3 : score >= 180 ? 2 : 1;
+  $("#stars").textContent = "⭐".repeat(stars) + "☆".repeat(3 - stars); $("#stars").setAttribute("aria-label", `별 ${stars}개`);
+  $("#score").textContent = score + "점"; $("#detail").textContent = `냠냠 ${bites}개 · 표정 성공 ${wins}번`;
+  $("#result").hidden = false;
+}
+
+// ── 그리기 ──
+function dumpling(x, y, s, t) {
+  g.fillStyle = "#fff1d6"; g.strokeStyle = "#a9713d"; g.lineWidth = s * .05;
+  g.beginPath(); g.moveTo(x - s * .48, y + s * .22); g.bezierCurveTo(x - s * .5, y - s * .2, x - s * .15, y - s * .38, x, y - s * .34); g.bezierCurveTo(x + s * .15, y - s * .38, x + s * .5, y - s * .2, x + s * .48, y + s * .22); g.quadraticCurveTo(x, y + s * .4, x - s * .48, y + s * .22); g.fill(); g.stroke();
+  for (const i of [-1, 0, 1]) { g.beginPath(); g.moveTo(x + i * s * .14, y - s * .32); g.quadraticCurveTo(x + i * s * .19, y - s * .2, x + i * s * .12, y - s * .1); g.stroke(); }
+  g.strokeStyle = "#fffc";
+  for (const i of [-1, 1]) { const w = reduced.matches ? 0 : Math.sin(t * 5 + i) * s * .06; g.beginPath(); g.moveTo(x + i * s * .14, y - s * .45); g.quadraticCurveTo(x + i * s * .14 + w, y - s * .57, x + i * s * .14, y - s * .7); g.stroke(); }
+}
+function box(x, y, w, h, color) { g.fillStyle = color; g.beginPath(); g.roundRect(x, y, w, h, Math.min(w, h) * .3); g.fill(); }
+function draw(now, dt) {
+  g.fillStyle = "#1d1433"; g.fillRect(0, 0, W, H);
+  if (v.readyState >= 2 && v.videoWidth) { const f = fit(); g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(v, f.x, f.y, f.w, f.h); g.restore(); }
+  if (mode !== "play") return;
+  const u = U(), eatStage = stageNo !== 1;
+  chomp = Math.max(0, chomp - dt * 3); hurt = Math.max(0, hurt - dt * 2);
+  if (mouth && eatStage && shapes) {   // 입 둘레 고리: 벌린 만큼 차오른다
+    const r = mouth.size * (.3 + (reduced.matches ? 0 : chomp * .12)), open = Math.min(1, shapes.jawOpen / .28), ready = open >= 1;
+    g.lineWidth = u * .012; g.strokeStyle = "#fff5"; g.beginPath(); g.arc(mouth.x, mouth.y, r, 0, 6.3); g.stroke();
+    g.shadowColor = g.strokeStyle = ready ? "#8dff7a" : "#ffe45c"; g.shadowBlur = u * .03; g.beginPath(); g.arc(mouth.x, mouth.y, r, -1.57, -1.57 + 6.2832 * open); g.stroke(); g.shadowBlur = 0;
+    if (ready) label(g, "아~ 냠!", mouth.x, mouth.y + r + u * .035, u * .045, "#8dff7a");
+  }
+  for (const it of items) {
+    const s = u * (it.kind === "bomb" ? .15 : .14);
+    g.save(); g.translate(it.x, it.y); if (!reduced.matches) g.rotate(Math.sin(it.age * 3) * .25 * it.spin);
+    if (it.img) g.drawImage(it.img, -s / 2, -s / 2 * it.img.height / it.img.width || -s / 2, s, s * it.img.height / it.img.width || s); else dumpling(0, 0, s, it.age);
+    g.restore();
+    if (it.kind === "bomb") label(g, "입 꾹!", it.x, it.y + s * .7, u * .035, "#ff6b5e");
+  }
+  if (stageNo === 1 && card) {
+    const w = Math.min(W * .92, u * .95), h = u * .34, x = (W - w) / 2, y = H * .13;
+    box(x, y, w, h, card.done ? "#1f8f4eee" : "#4b2a7bee");
+    label(g, card.m[0], W / 2, y + h * .3, h * .38);
+    label(g, card.done ? "성공!" : card.m[1], W / 2, y + h * .64, Math.min(h * .2, w * .09), "#ffe45c");
+    box(x + w * .08, y + h * .81, w * .84, h * .09, "#0007");
+    const p = card.done ? 1 : Math.min(1, card.hold / HOLD); if (p > 0) box(x + w * .08, y + h * .81, w * .84 * p, h * .09, "#8dff7a");
+  }
+  parts = parts.filter(p => (p.life -= dt * 1.4) > 0);
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += u * 1.2 * dt; g.globalAlpha = p.life; g.fillStyle = p.color; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 6.3); g.fill(); }
+  pops = pops.filter(p => (p.life -= dt * 1.1) > 0);
+  for (const p of pops) { g.globalAlpha = Math.min(1, p.life * 2); label(g, p.text, p.x, p.y - (reduced.matches ? 0 : (1 - p.life) * u * .08), u * .07, p.color); }
+  g.globalAlpha = 1;
+  if (hurt) { g.fillStyle = `rgba(255,50,30,${hurt * (reduced.matches ? .15 : .35)})`; g.fillRect(0, 0, W, H); }
+  box(u * .02, u * .02, u * .36, u * .1, "#000a"); label(g, `${score}점`, u * .2, u * .072, u * .06, "#ffe45c");
+  label(g, `⏱ ${Math.ceil(DURATION - time)}`, W / 2, u * .072, u * .06, DURATION - time <= 5 ? "#ff6b5e" : "#fff");
+  if (combo >= 2) label(g, `${combo}콤보${combo >= 5 ? " ×2" : ""}`, u * .2, u * .165, u * .045, "#ff8fc7");
+  box(W * .05, H - u * .045, W * .9, u * .018, "#0008"); box(W * .05, H - u * .045, Math.max(u * .018, W * .9 * time / DURATION), u * .018, "#ff8fc7");
+  if (!face) { box(W * .05, H * .5 - u * .07, W * .9, u * .14, "#000c"); label(g, "얼굴을 화면 가운데에 보여 주세요!", W / 2, H * .5, Math.min(u * .055, W * .05)); }
+}
+let last = 0;
+function frame(now) {
+  requestAnimationFrame(frame); look();
+  const dt = Math.min(.1, (now - last) / 1000 || 0); last = now;
+  const k = Math.min(devicePixelRatio, 1280 / Math.max(innerWidth, innerHeight)), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k);
+  if (c.width !== w || c.height !== h) { c.width = W = w; c.height = H = h; }
+  if (face && v.videoWidth) {
+    const up = screen(face[13]), low = screen(face[14]), l = screen(face[234]), r = screen(face[454]);
+    mouth = { x: (up.x + low.x) / 2, y: (up.y + low.y) / 2, size: Math.hypot(l.x - r.x, l.y - r.y) };
+  } else mouth = null;
+  if (mode === "play") step(dt);
+  draw(now, dt);
+}
+
+// ── 시작·쉬기·나가기 ──
+function play() {
+  reset(); mode = "play"; face = shapes = null; seen = 0;
+  $("#start").hidden = $("#result").hidden = true; $("#quit").style.display = "block"; music(true);
+}
+let looping = false;
+$("#go").onclick = async () => {
+  $("#go").disabled = true;
+  try {
+    ac ??= lobby?.gameAudio ?? new AudioContext(); ac.resume(); if (!lobby) document.documentElement.requestFullscreen?.().catch(() => {});
+    msg.textContent = "카메라 켜는 중…";
+    await camera();
+    msg.textContent = "얼굴 인식 불러오는 중… (처음엔 조금 걸려요)";
+    if (!delegate) await wake().catch(e => { console.error(e); return wake(true); });
+    navigator.wakeLock?.request("screen").catch(() => {});
+    if (!looping) { looping = true; requestAnimationFrame(frame); }
+    play();
+  } catch (e) {
+    worker?.terminate(); delegate = "";
+    msg.textContent = e.name === "NotAllowedError" ? "카메라 권한이 필요해요. 주소창 왼쪽 아이콘에서 카메라를 허용해 주세요." : "시작 실패: " + e.message;
+    $("#go").textContent = "다시 시도";
+  } finally { $("#go").disabled = false; }
+};
+$("#retry").onclick = () => { ac.resume(); play(); };
+function pause(text) {
+  if (mode !== "play") return; mode = "pause"; ac.suspend(); $("#pauseMsg").textContent = text; $("#pause").hidden = false; $("#quit").style.display = "none";
+}
+$("#quit").onclick = () => pause("나가면 이번 점수는 사라져요.");
+$("#resume").onclick = async () => {
+  try { await camera(); } catch (e) { $("#pauseMsg").textContent = "카메라를 다시 켜지 못했어요. 권한을 확인해 주세요."; return; }
+  ac.resume(); mode = "play"; $("#pause").hidden = true; $("#quit").style.display = "block";
+  navigator.wakeLock?.request("screen").catch(() => {});
+};
+function leave() {
+  music(false); ac?.resume(); worker?.terminate();
+  if (!lobby) v.srcObject?.getTracks().forEach(t => t.stop());
+  parent !== window && parent.quitGame ? parent.quitGame() : location.replace("../");
+}
+for (const b of document.querySelectorAll(".leave")) b.onclick = leave;
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause("화면을 벗어나서 멈췄어요."); });
+
+if (/[?&]debug/.test(location.search)) window.game = {
+  get blendshapes() { return shapes; }, get score() { return score; }, get stage() { return stageNo; }, get mode() { return mode; }, get items() { return items; }, get mouth() { return mouth; }, get delegate() { return delegate; },
+  get time() { return time; }, set time(t) { time = t; }
+};
+</script></body></html>

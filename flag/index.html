@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/kko-point.webp"><title>꼬꼬 청기백기 (시험판)</title></head><body>
+<script type="module">
+// 시험판: 꼬꼬의 명령대로 청기(왼손)·백기(오른손)를 올리고 내린다. 제한 시간이 끝나는 순간의 자세로 판정한다
+import { run, beep, sfx, label, reduced, versus } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+const TIME = 60, FIRST = 2, REST = .8, UP = .12, DOWN = .15;   // UP, DOWN: 어깨 높이에서 이만큼(어깨너비 배수) 위·아래면 올림·내림
+const PHASES = [{ at: 0, win: 2.6, name: "명령대로!" }, { at: 18, win: 2.1, name: "속임수 조심!" }, { at: 38, win: 1.7, name: "꼬꼬의 페이크!" }];
+// 화면은 거울이라 왼손(15)이 화면 왼쪽, 오른손(16)이 화면 오른쪽에 보인다
+const WRIST = [15, 16], BLUE = "#4cb8ff", WHITE = "#fff", RED = "#ff5a6e", YELLOW = "#ffe83d";
+const FLAG = [{ fill: "#1f7cff", ink: "#fff", text: "청", side: -1 }, { fill: "#fff", ink: "#16245c", text: "백", side: 1 }];
+const kko = picture("kko-point");
+let t0, men, expect, cmd, next, phase, words, total;
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+const say = (text, x, y, now, color = YELLOW, size = 1) => words.push({ text, x, y, color, size, t: now });
+function speak(text) {
+  try { speechSynthesis.cancel(); const s = new SpeechSynthesisUtterance(text); s.lang = "ko-KR"; s.rate = 1.18; speechSynthesis.speak(s); } catch { /* 음성이 없으면 효과음과 글자로만 진행 */ }
+}
+
+// goal: [청기, 백기]가 true면 올림. parts: 배너에 색을 나눠 쓰는 글자 조각
+const B = ["청기", BLUE], Wh = ["백기", WHITE], act = up => [up ? " 올려!" : " 내려!", YELLOW];
+function plain(e) {
+  return [true, false].flatMap(up => [
+    { goal: [up, e[1]], parts: [B, act(up)] }, { goal: [e[0], up], parts: [Wh, act(up)] },
+    { goal: [up, up], parts: [[up ? "양기" : "다", YELLOW], act(up)] }
+  ]).filter(c => !same(c.goal, e));
+}
+// "올리지 마"는 내려가 있을 때, "내리지 마"는 올라가 있을 때만 낸다
+function trick(e) {
+  const no = [B, Wh].map((f, i) => ({ goal: [...e], parts: [f, [e[i] ? " 내리지 " : " 올리지 ", YELLOW], ["마!", RED]] }));
+  const only = [B, Wh].map((f, i) => ({ goal: [!i, !!i], parts: [f, ["만", RED], act(true)] })).filter(c => !same(c.goal, e));
+  return [...no, ...only];
+}
+function order(e, p) {
+  const all = [[false, false], [false, true], [true, false], [true, true]];
+  if (p === 0) return pick(plain(e));
+  if (p === 1) return pick(Math.random() < .7 ? trick(e) : plain(e));
+  const q = Math.random();
+  if (q < .3) return pick(trick(e));
+  if (q < .65) { const c = pick(plain(e)); return { ...c, demo: pick(all.filter(a => !same(a, c.goal))) }; }
+  const goal = pick(all.filter(a => !same(a, e)));
+  return { goal, demo: goal.map(up => !up), parts: [["꼬꼬 ", YELLOW], ["반대로!", RED]] };
+}
+
+// (x, y)는 깃대를 쥔 손. 천은 바깥쪽으로 펄럭인다
+function flag(g, i, x, y, s, now) {
+  const f = FLAG[i], top = y - s * 1.25, tip = x + f.side * s * .18, w = f.side * s, h = s * .7;
+  const wave = k => reduced.matches ? 0 : Math.sin(now / 110 + k * 3.5 + i) * s * .08 * k;
+  g.save(); g.lineCap = "round"; g.lineJoin = "round";
+  g.strokeStyle = "#16245c"; g.lineWidth = s * .14; g.beginPath(); g.moveTo(x, y + s * .15); g.lineTo(tip, top); g.stroke();
+  g.strokeStyle = "#d99a4e"; g.lineWidth = s * .08; g.stroke();
+  g.beginPath(); g.moveTo(tip, top);
+  for (const k of [.33, .66, 1]) g.lineTo(tip + w * k, top + wave(k));
+  for (const k of [1, .66, .33, 0]) g.lineTo(tip + w * k - f.side * s * .08 * (1 - k), top + h + wave(k));
+  g.closePath(); g.fillStyle = f.fill; g.strokeStyle = "#16245c"; g.lineWidth = s * .07; g.fill(); g.stroke();
+  g.font = `900 ${s * .46}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = f.ink; g.fillText(f.text, tip + w * .5, top + h * .5 + wave(.5));
+  g.restore();
+}
+function check(g, x, y, r) {
+  g.save(); g.lineCap = "round"; g.lineJoin = "round"; g.fillStyle = "#1fbf5fdd"; g.strokeStyle = "#fff"; g.lineWidth = r * .18;
+  g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x - r * .45, y); g.lineTo(x - r * .1, y + r * .35); g.lineTo(x + r * .5, y - r * .35); g.stroke(); g.restore();
+}
+function banner(g, W, H, U, now) {
+  let size = Math.min(U * .1, W * .075);
+  const text = cmd.parts.map(p => p[0]).join("");
+  g.font = `bold ${size}px sans-serif`; size *= Math.min(1, W * .86 / g.measureText(text).width); g.font = `bold ${size}px sans-serif`;
+  const wide = g.measureText(text).width, y = H * .21, left = (W - wide) / 2, w = wide + size, h = size * 1.55;
+  const rest = Math.max(0, 1 - (now - cmd.t) / cmd.ms);
+  g.save(); g.fillStyle = "#0a1238e0"; g.strokeStyle = "#fff"; g.lineWidth = U * .007; g.beginPath(); g.roundRect((W - w) / 2, y - h / 2, w, h, h * .28); g.fill(); g.stroke();
+  let x = left;
+  for (const [s, color] of cmd.parts) { g.font = `bold ${size}px sans-serif`; const d = g.measureText(s).width; label(g, s, x, y, size, color, "left"); x += d; }
+  if (!cmd.done) { g.fillStyle = "#0a1238cc"; g.fillRect((W - w) / 2, y + h * .62, w, U * .022); g.fillStyle = rest > .35 ? "#5dff8a" : RED; g.fillRect((W - w) / 2, y + h * .62, w * rest, U * .022); }
+  g.restore();
+}
+function judge(W, H, U, now) {
+  total++;
+  men.forEach((m, i) => {
+    const seen = !!m.at, ok = seen && same(m.up, cmd.goal), x = seen ? m.at.x : (i + .5) * W / men.length, y = seen ? m.at.y : H * .55;
+    if (ok) {
+      m.combo++; m.hit++; const d = m.combo >= 5 ? 20 : 10; m.score += d;
+      sfx(m.combo >= 5 ? "star" : "pop", { pan: x / W * 1.4 - .7 });
+      fx.hit({ x, y, W, H, r: U * .09, color: i ? "cyan" : "gold", big: m.combo >= 5, now });
+      fx.score({ x, y: y - U * .1, W, H, R: U * .08, d, text: "+" + d, player: i, color: "gold", now });
+      say("좋아요!", x, H * .34, now, "#8fff9a");
+    } else {
+      m.combo = 0;
+      if (!seen) { say("안 보여요!", x, H * .34, now, WHITE); return; }
+      sfx("drop", { pan: x / W * 1.4 - .7 }); fx.hit({ x, y, W, H, r: U * .08, bomb: true, now }); say("속았지롱!", x, H * .34, now, RED);
+    }
+  });
+}
+
+run({
+  scene: "mugung", track: "trot", duration: TIME, max: 2,
+  title: "꼬꼬 청기백기",
+  help: "꼬꼬의 <b>청기·백기</b> 명령을 따라 하라!",
+  tips: [["hand", "왼손=청기(파랑) · 오른손=백기(하양)"], ["kko-point", "꼬꼬 동작에 속지 마요!"], ["star", "연속 성공 시 2배!"]],
+  start(players, now) {
+    t0 = now; next = now + FIRST * 1000; expect = [false, false]; cmd = null; phase = null; words = []; total = 0;
+    men = Array.from({ length: players }, () => ({ up: [false, false], hands: null, at: null, score: 0, combo: 0, hit: 0 }));
+    speak("왼손은 청기, 오른손은 백기!");
+  },
+  stop() { try { speechSynthesis.cancel(); } catch { /* 음성 없음 */ } },
+  draw(g, W, H, slots, now) {
+    const U = Math.min(W, H), el = (now - t0) / 1000, n = men.length;
+    if (el >= TIME) {
+      const rate = Math.max(...men.map(m => m.hit)) / Math.max(1, total);
+      return { ...versus(men.map(m => m.score)), stars: rate > .8 ? 3 : rate > .55 ? 2 : 1 };
+    }
+    men.forEach((m, i) => {
+      const p = slots[i];
+      if (!p) { m.hands = m.at = null; return; }
+      const mx = (p[11].x + p[12].x) / 2, sy = (p[11].y + p[12].y) / 2, u = Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), p[23].v > .5 ? ((p[23].y + p[24].y) / 2 - sy) * .65 : 0, 1);
+      m.at = { x: mx, y: sy + u * .4 }; m.hands = WRIST.map(w => ({ x: p[w].x, y: p[w].y }));
+      // 사이 구간에서는 직전 상태를 그대로 둔다
+      WRIST.forEach((w, k) => { if (p[w].y < sy - u * UP) m.up[k] = true; else if (p[w].y > sy + u * DOWN) m.up[k] = false; });
+    });
+
+    const p = PHASES.findLastIndex(q => el >= q.at);
+    if (p !== phase) { phase = p; say(PHASES[p].name, W / 2, H * .42, now, WHITE, 1.4); }
+    if (cmd && !cmd.done) {
+      const left = cmd.ms - (now - cmd.t);
+      if (!cmd.tick && left < cmd.ms * .35) { cmd.tick = true; beep(880, .08, "square", .08); }
+      if (left <= 0) { cmd.done = true; next = now + REST * 1000; judge(W, H, U, now); }
+    } else if (now >= next && el + PHASES[p].win <= TIME - .2) {
+      cmd = { ...order(expect, p), t: now, ms: PHASES[p].win * 1000 }; expect = cmd.goal;
+      beep([523, 784], .08); speak(cmd.parts.map(q => q[0]).join(""));
+    }
+
+    if (n > 1) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, H * .3, 4, H * .7); }
+    const size = Math.min(U * .14, W / n * .14);
+    for (const m of men) if (m.hands) m.hands.forEach((h, k) => {
+      flag(g, k, h.x, h.y, size, now);
+      if (cmd && !cmd.done && !cmd.demo && phase === 0 && m.up[k] === cmd.goal[k]) check(g, h.x, h.y, size * .2);
+    });
+    if (cmd) {
+      banner(g, W, H, U, now);
+      if (cmd.demo) {   // 꼬꼬의 시범은 믿으면 안 된다
+        const s = U * (n > 1 ? .2 : .26), x = n > 1 ? W / 2 : W - s, y = H * .48;
+        kko(g, x, y, 0, s);
+        cmd.demo.forEach((up, k) => flag(g, k, x + FLAG[k].side * s * .42, y + s * (up ? -.15 : .55), s * .4, now));
+      }
+    }
+    words = words.filter(w => now - w.t < 1000);
+    for (const w of words) { const a = (now - w.t) / 1000; g.save(); g.globalAlpha = Math.min(1, (1 - a) * 3); label(g, w.text, w.x, w.y - (reduced.matches ? 0 : a * U * .05), Math.min(U * .075, W / n * .09) * w.size, w.color); g.restore(); }
+    if (el < FIRST) label(g, "왼손=청기 · 오른손=백기", W / 2, H * .24, Math.min(U * .07, W * .055), YELLOW);
+    scoreboard(men.map(m => m.score), Math.ceil(TIME - el) + "초", TIME - el <= 10, men.map(m => m.combo));
+    if (/[?&]debug/.test(location.search)) window.game = { men, cmd, expect, phase, total, el, W, H };   // 가상 플레이어 검사용
+  }
+});
+</script></body></html>

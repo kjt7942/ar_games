@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-laser.webp"><title>AR 복싱 (시험판)</title></head><body>
+<script type="module">
+// 시험판: 꼬꼬의 펀치를 위빙으로 피하면 빈틈이 열리고, 그때 카운터를 친다
+import { run, beep, sfx, stand, label, reduced, versus } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+// 손맛을 맞추는 값. DUCK·WEAVE: 피한 것으로 보는 머리 이동(어깨너비 배수), SPEED: 펀치로 보는 손 속도(화면 짧은 변/초)
+// WINDOW: 카운터 시간(초), JUDGE: 주먹이 닿는 순간 앞뒤로 인정하는 시간(ms), RUSH: 샌드백 콤보 간격과 길이(초)
+const TIME = 60, DUCK = .28, WEAVE = .26, SPEED = .65, WINDOW = 1.3, JUDGE = 170, RUSH = { every: 18, len: 4 };
+const HINT = { hook: "⬇ 숙여요!", left: "➡ 오른쪽으로 위빙!", right: "⬅ 왼쪽으로 위빙!" };
+const run_ = picture("kko-run"), point = picture("kko-point");
+let n, men, t0;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + Math.random() * (b - a);
+// 빠른 주먹이 표적을 건너뛰지 않도록 지난 자리에서 지금 자리까지의 선과 거리를 잰다
+const swept = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); };
+
+// 서 있을 때의 머리 높이(rest)와 가로 중심(cx). 공격과 카운터 중에는 중심을 고정해 위빙이 그대로 읽히게 한다
+function measure(m, p, H, dt) {
+  const w = Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
+  m.x = p[0].x; m.y = p[0].y;
+  stand(m, m.y, w, H, dt);
+  m.u = m.w0 * m.k;
+  if (m.cx === undefined || m.age < 1.2) m.cx = m.x;
+  else if (m.phase === "wait") m.cx += (m.x - m.cx) * Math.min(1, dt / (Math.abs(m.x - m.cx) < m.u * .35 ? 1 : 2.5));
+}
+const isDodge = (kind, m) => kind === "hook" ? m.y > m.rest + m.u * DUCK : kind === "left" ? m.x > m.cx + m.u * WEAVE : m.x < m.cx - m.u * WEAVE;
+
+function attack(m, now, clock) {
+  let kind = ["hook", "left", "right"][Math.floor(Math.random() * 3)];
+  if (kind === m.last[0] && kind === m.last[1]) kind = kind === "hook" ? "left" : "hook";
+  m.last = [kind, m.last[0]];
+  const warn = 950 - 230 * Math.min(1, clock / TIME);
+  m.phase = "wind"; m.shot = { kind, t: now, hit: now + warn, warn, seen: false, ok: false };
+  beep(kind === "hook" ? [523, 392] : [440, 440], .07, "square", .09);
+}
+// 표적 자리는 몸 기준이라 키나 거리가 달라도 손이 닿는다. 0: 왼손 잽, 1: 오른손 크로스, 2: 어퍼컷
+function target(m, i, W, H, type) {
+  const lane = W / n, r = Math.min(m.u * .42, lane * .11);
+  const side = type === 0 ? -1 : type === 1 ? 1 : Math.random() < .5 ? -1 : 1;
+  const x = m.cx + side * m.u * (type === 2 ? .7 : 1.25), y = m.rest + m.u * (type === 2 ? -.8 : .35);
+  return { x: clamp(x, i * lane + r, (i + 1) * lane - r), y: clamp(y, H * .17 + r, H - r), r, type };
+}
+function counter(m, i, now, W, H, clock) {
+  m.phase = "counter"; m.until = now + WINDOW * 1000;
+  const first = Math.floor(Math.random() * 3);
+  m.targets = [target(m, i, W, H, first)];
+  if (Math.random() < (clock > 15 ? .7 : .35)) m.targets.push(target(m, i, W, H, first === 0 ? 1 : 0));
+}
+function rush(m, i, now, W, H) {
+  m.phase = "rush"; m.until = now + RUSH.len * 1000; m.side = 0; m.targets = [target(m, i, W, H, 0)];
+  sfx("star"); beep([523, 659, 784], .08);
+}
+function rest(m, now, ms) { m.phase = "wait"; m.next = now + ms; m.targets = []; m.shot = null; }
+
+function gain(m, i, base, x, y, W, H, now, color) {
+  const d = base * (++m.combo >= 5 ? 2 : 1); m.score += d;
+  fx.score({ x, y, W, H, R: Math.min(W, H) * .065, d, text: "+" + d, player: i, color, now });
+}
+function judge(m, i, now, W, H, clock) {
+  const s = m.shot;
+  if (!s.seen) return rest(m, now, 600);   // 그 순간 사람이 안 보였으면 없던 일로 한다
+  const pan = n > 1 ? i * 1.2 - .6 : 0;
+  if (s.ok) {
+    sfx("dodge", { pan }); m.pop = { t: now, text: "+5 회피!", color: "#9dffb0" };
+    gain(m, i, 5, m.x, m.y - m.u * .5, W, H, now, "blue");
+    return counter(m, i, now, W, H, clock);
+  }
+  m.combo = 0; m.score = Math.max(0, m.score - 5); m.pop = { t: now, text: "퍽! -5", color: "#ff5a6c", hurt: true };
+  sfx("boom", { pan });
+  fx.hit({ x: m.x, y: m.y, W, H, r: m.u * .55, color: "red", bomb: true, now });
+  fx.score({ x: m.x, y: m.y, W, H, R: Math.min(W, H) * .065, d: -5, text: "-5", player: i, now });
+  rest(m, now, 900);
+}
+// 손(손목과 검지 사이)이 빠르게 표적을 지나가면 명중
+function punch(m, i, p, now, W, H, clock) {
+  for (let k = 0; k < 2; k++) {
+    const w = 15 + k;
+    if (p[w].v < .4) { m.hands[k] = null; continue; }
+    const q = { x: (p[w].x + p[w + 4].x) / 2, y: (p[w].y + p[w + 4].y) / 2 }, was = m.hands[k] || q;
+    m.hands[k] = q;
+    if (!m.targets.length || Math.hypot(p[w].dx, p[w].dy) <= SPEED) continue;
+    const at = m.targets.findIndex(t => swept(t, was, q) < t.r * 1.15);
+    if (at < 0) continue;
+    const t = m.targets.splice(at, 1)[0], big = m.phase === "counter";
+    sfx("pop", { pan: n > 1 ? i * 1.2 - .6 : 0 });
+    fx.hit({ x: t.x, y: t.y, W, H, r: t.r, color: "gold", big, now });
+    gain(m, i, big ? 15 : 3, t.x, t.y, W, H, now, "gold");
+    m.stars.push({ x: t.x, y: t.y, r: t.r, t: now });
+    if (!big) m.targets.push(target(m, i, W, H, m.side = 1 - m.side));
+    else if (!m.targets.length) { sfx("star"); m.pop = { t: now, text: "카운터!", color: "#ffe83d" }; rest(m, now, Math.max(350, 700 - clock * 6)); }
+  }
+}
+
+// ── 그림 ──
+function glove(g, x, y, r, color, turn = 0, flip = 1) {
+  g.save(); g.translate(x, y); g.rotate(turn); g.scale(flip, 1); g.lineJoin = "round"; g.lineWidth = r * .13; g.strokeStyle = "#1a1030";
+  g.fillStyle = "#fff"; g.beginPath(); g.roundRect(-r * .55, r * .55, r * 1.1, r * .6, r * .16); g.fill(); g.stroke();   // 손목 밴드
+  g.fillStyle = color; g.beginPath(); g.ellipse(0, -r * .1, r * .9, r, 0, 0, 7); g.fill(); g.stroke();
+  g.beginPath(); g.ellipse(-r * .72, r * .12, r * .32, r * .52, .5, 0, 7); g.fill(); g.stroke();   // 엄지
+  g.fillStyle = "#ffffff99"; g.beginPath(); g.ellipse(r * .25, -r * .6, r * .36, r * .17, .45, 0, 7); g.fill();
+  g.restore();
+}
+function star(g, x, y, r, color = "#ffe83d") {
+  g.save(); g.translate(x, y); g.beginPath();
+  for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 - Math.PI / 2, d = k % 2 ? r * .45 : r; g.lineTo(Math.cos(a) * d, Math.sin(a) * d); }
+  g.closePath(); g.fillStyle = color; g.strokeStyle = "#7a3a00"; g.lineWidth = r * .14; g.lineJoin = "round"; g.stroke(); g.fill(); g.restore();
+}
+// 링 가장자리: 위아래 로프 세 줄과 모서리 기둥
+function ring(g, W, H, U) {
+  g.save(); g.lineCap = "round";
+  for (const [k, color] of ["#ff3b4e", "#fff", "#2f7bff"].entries()) {
+    g.strokeStyle = color; g.lineWidth = U * .012; g.globalAlpha = .8;
+    for (const x of [U * (.015 + k * .022), W - U * (.015 + k * .022)]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    g.beginPath(); g.moveTo(0, H - U * (.015 + k * .022)); g.lineTo(W, H - U * (.015 + k * .022)); g.stroke();
+  }
+  g.restore();
+}
+// 꼬꼬의 자리와 크기. 예고 때는 가리키고, 맞을 때와 어지러울 때는 달리는 그림을 흔든다
+function foe(g, m, i, W, H, now) {
+  const lane = W / n, s = Math.min(H * .36, lane * .55), x = (i + .5) * lane, y = clamp(m.rest - m.u * 1.3, s * .6 + H * .08, H * .45);
+  const still = reduced.matches, dizzy = m.phase === "counter", bob = still ? 0 : Math.sin(now / 170 + i) * s * .025;
+  g.save(); g.translate(x, y + bob); if (dizzy && !still) g.rotate(Math.sin(now / 90) * .09);
+  (m.phase === "wind" ? point : run_)(g, 0, 0, 0, s);
+  g.restore();
+  const wind = m.phase === "wind" ? m.shot : null;
+  for (const side of [-1, 1]) {   // side -1: 화면 왼쪽 주먹
+    const busy = wind && (wind.kind === "left" ? side < 0 : wind.kind === "right" ? side > 0 : side > 0);
+    if (!busy) glove(g, x + side * s * .5, y + s * (dizzy ? .34 : .12) + bob, s * .14, "#e8263c", side * (dizzy ? 2.6 : .25), side);
+  }
+  if (dizzy) {
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + (still ? 0 : now / 220); star(g, x + Math.cos(a) * s * .36, y - s * .48 + Math.sin(a) * s * .1, s * .055); }
+    g.fillStyle = "#8fe0ff"; g.strokeStyle = "#1c5a9a"; g.lineWidth = s * .012;
+    for (const side of [-1, 1]) {
+      const u = still ? .4 : (now / 600 + side * .3 + 1) % 1, dx = x + side * s * (.36 + u * .12), dy = y - s * (.25 - u * .3), r = s * .035;
+      g.beginPath(); g.moveTo(dx, dy - r * 2); g.quadraticCurveTo(dx + r * 1.5, dy + r, dx, dy + r); g.quadraticCurveTo(dx - r * 1.5, dy + r, dx, dy - r * 2); g.fill(); g.stroke();
+    }
+  }
+  return { x, y, s };
+}
+// 예고: 맞는 곳을 붉은 띠로 보여 주고, 피할 쪽을 화살표로 알린 뒤, 큰 주먹이 점점 커지며 날아온다
+function incoming(g, m, i, at, W, H, now) {
+  const s = m.shot, lane = W / n, x0 = i * lane, u = clamp((now - s.t) / s.warn, 0, 1), still = reduced.matches, hook = s.kind === "hook", side = s.kind === "left" ? -1 : 1;
+  g.save(); g.beginPath(); g.rect(x0, 0, lane, H); g.clip();
+  g.fillStyle = "#ff1f3d"; g.globalAlpha = .18 + .22 * u + (still ? 0 : .08 * Math.sin(now / 55));
+  if (hook) g.fillRect(x0, m.rest - m.u * .55, lane, m.u * .8);
+  else { const edge = m.cx - side * m.u * .1; g.fillRect(side < 0 ? x0 : edge, 0, side < 0 ? edge - x0 : x0 + lane - edge, H); }
+  // 피할 방향 화살표
+  const ax = hook ? m.cx : m.cx - side * m.u * 1.1, ay = hook ? m.rest + m.u * .9 : m.rest, z = m.u * .28;
+  g.translate(ax, ay); g.rotate(hook ? Math.PI / 2 : side < 0 ? 0 : Math.PI); g.lineCap = g.lineJoin = "round";
+  for (let k = 0; k < 3; k++) {
+    g.globalAlpha = still ? 1 : .45 + .55 * (Math.floor(now / 110) % 3 === k);
+    g.beginPath(); g.moveTo((k - 1) * z * .8 - z * .35, -z * .7); g.lineTo((k - 1) * z * .8 + z * .35, 0); g.lineTo((k - 1) * z * .8 - z * .35, z * .7);
+    g.strokeStyle = "#0a3a20"; g.lineWidth = z * .5; g.stroke(); g.strokeStyle = "#7dff9a"; g.lineWidth = z * .26; g.stroke();
+  }
+  g.restore();
+  // 날아오는 주먹
+  const e = clamp((u - .35) / .65, 0, 1), k = e * e, r = at.s * .14 + (Math.min(m.u * .75, lane * .18) - at.s * .14) * k;
+  const from = { x: at.x + side * at.s * .5, y: at.y + at.s * .12 };
+  let x = from.x + (m.cx + side * m.u * .5 - from.x) * k, y = from.y + (m.rest - from.y) * k;
+  if (hook) { x = m.cx + (1 - 2 * k) * Math.min(lane * .42, m.u * 2.4); y = from.y + (m.rest - m.u * .15 - from.y) * Math.min(1, e * 2.5); if (!e) x = from.x; }
+  if (!still && e > 0) { g.globalAlpha = .25; glove(g, x + (from.x - x) * .2, y + (from.y - y) * .2, r * .85, "#ff6b7a", 0, side); g.globalAlpha = 1; }
+  glove(g, x, y, r, "#e8263c", hook ? -Math.PI / 2 * k : side * .2 * (1 - k), side);
+}
+
+run({
+  scene: "laser", track: "wall", duration: TIME, max: 2,
+  title: "AR 복싱",
+  help: "꼬꼬 펀치를 <b>위빙으로 피하고</b>, 빈틈에 <b>카운터 펀치</b>!",
+  tips: [["kko-run", "훅은 숙이고 직선은 옆으로 피하기"], ["hand", "빈틈에 주먹 팡! 카운터"], ["star", "5연속부터 2배 점수"]],
+  start(p, now) {
+    n = p; t0 = now;
+    men = Array.from({ length: p }, () => ({ score: 0, combo: 0, phase: "wait", next: now + 1500, rushAt: RUSH.every, last: [], hands: [null, null], targets: [], stars: [], u: 0 }));
+  },
+  draw(g, W, H, slots, now, dt, lag) {
+    const lane = W / n, U = Math.min(W, H), clock = (now - t0) / 1000, seen = performance.now() - lag;
+    if (clock >= TIME) {
+      const s = men.map(m => m.score);
+      return { ...versus(s), stars: n > 1 || s[0] >= 500 ? 3 : s[0] >= 220 ? 2 : 1 };
+    }
+    ring(g, W, H, U);
+    if (n === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
+    men.forEach((m, i) => {
+      const p = slots[i], x = (i + .5) * lane, fresh = p && p !== m.p;
+      if (p) measure(m, p, H, dt);
+      if (!m.u) return label(g, "화면 안으로 들어와 주세요", x, H * .5, Math.min(U * .06, lane * .07));
+      // 진행
+      if (m.phase === "wait") {
+        if (p && m.age > 1.2 && now > m.next && clock < TIME - 1.5) {
+          if (clock >= m.rushAt && clock < TIME - 3) { m.rushAt += RUSH.every; rush(m, i, now, W, H); }
+          else attack(m, now, clock);
+        }
+      } else if (m.phase === "wind") {
+        const s = m.shot;
+        if (fresh && Math.abs(seen - s.hit) <= JUDGE) { s.seen = true; s.ok ||= isDodge(s.kind, m); }
+        // 피한 것이 확인되면 주먹이 닿는 순간 바로 넘어간다
+        if (s.ok && now >= s.hit || seen > s.hit + JUDGE || now > s.hit + 600) judge(m, i, now, W, H, clock);
+      } else if (now > m.until) rest(m, now, 350);
+      if (fresh) { m.p = p; punch(m, i, p, now, W, H, clock); }
+      // 그림
+      const at = foe(g, m, i, W, H, now), size = Math.min(U * .085, lane * .085);
+      if (m.phase === "wind") { incoming(g, m, i, at, W, H, now); label(g, HINT[m.shot.kind], x, H * .86, size, "#ffe83d"); }
+      for (const t of m.targets) {
+        const wob = reduced.matches ? 1 : 1 + .08 * Math.sin(now / 80);
+        fx.glow(g, "gold", t.x, t.y, t.r * 1.8, .8);
+        for (const [r, color, w] of [[1, "#7a3a00", .3], [1, "#ffd21f", .18], [.58, "#fff", .14]]) { g.strokeStyle = color; g.lineWidth = t.r * w; g.beginPath(); g.arc(t.x, t.y, t.r * r * wob, 0, 7); g.stroke(); }
+        label(g, ["잽", "크로스", "어퍼"][t.type], t.x, t.y, t.r * .42, "#ffe83d");
+      }
+      if (m.phase === "counter" || m.phase === "rush") {
+        label(g, m.phase === "rush" ? "🥊 샌드백 콤보! 연타!" : "💥 지금! 펀치!", x, H * .86, size, "#ffd21f");
+        const left = (m.until - now) / (m.phase === "rush" ? RUSH.len * 1000 : WINDOW * 1000);
+        g.fillStyle = "#000a"; g.fillRect(x - lane * .2, H * .92, lane * .4, U * .018); g.fillStyle = "#ffd21f"; g.fillRect(x - lane * .2, H * .92, lane * .4 * clamp(left, 0, 1), U * .018);
+      }
+      // 내 손: 빨강(화면 왼쪽)·파랑 글러브. 팔꿈치에서 손목으로 향하는 방향으로 돌린다
+      if (p) m.hands.forEach((h, k) => {
+        if (!h) return;
+        const e = p[13 + k], w = p[15 + k];
+        glove(g, h.x, h.y, m.u * .3, k ? "#2f7bff" : "#ff3b4e", Math.atan2(w.y - e.y, w.x - e.x) + Math.PI / 2, k ? -1 : 1);
+      });
+      else label(g, "화면 안으로 들어와 주세요", x, H * .6, size * .7);
+      m.stars = m.stars.filter(s => now - s.t < 280);
+      for (const s of m.stars) { const a = (now - s.t) / 280; g.globalAlpha = 1 - a; star(g, s.x, s.y, s.r * (reduced.matches ? 1.4 : 1 + a)); label(g, "팡!", s.x, s.y, s.r * .65); g.globalAlpha = 1; }
+      const a = m.pop ? (now - m.pop.t) / 750 : 1;
+      if (a < 1) {
+        if (m.pop.hurt) { g.fillStyle = `rgba(255,24,60,${.35 * (1 - a)})`; g.fillRect(i * lane, 0, lane, H); }
+        label(g, m.pop.text, x, H * (.68 - a * .05), Math.min(U * .11, lane * .12), m.pop.color);
+      }
+    });
+    scoreboard(men.map(m => m.score), Math.ceil(TIME - clock) + "초", TIME - clock <= 10, men.map(m => m.combo));
+  }
+});
+if (/[?&]debug/.test(location.search)) window.game = { get men() { return men; }, skip(s) { t0 -= s * 1000; } };
+</script></body></html>

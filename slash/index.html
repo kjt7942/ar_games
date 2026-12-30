@@ -1,0 +1,90 @@
+﻿<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="../img/ar/tab-balloon.webp"><title>방향 베기 검객</title></head><body>
+<script type="module">
+import { run, beep, sfx, label, reduced, versus } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+
+const TIME = 60, DIRS = [[1,0,"→"],[-1,0,"←"],[0,1,"↓"],[0,-1,"↑"],[Math.SQRT1_2,Math.SQRT1_2,"↘"],[-Math.SQRT1_2,Math.SQRT1_2,"↙"]];
+const melon = picture("lime"), rnd = (a,b) => a + Math.random() * (b-a), clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+let startAt, players, scores, combos, hands, targets, halves, flashes, messages, attacks, nextSpawn, nextAttack, cuts;
+function distanceToSegment(p,a,b) {
+  const x=b.x-a.x, y=b.y-a.y, t=clamp(((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y||1),0,1);
+  return Math.hypot(p.x-a.x-t*x,p.y-a.y-t*y);
+}
+function guard(p) {
+  if (!p || [11,12,15,16].some(i => !p[i] || p[i].v < .4)) return false;
+  const l=p[11], r=p[12], a=p[15], b=p[16], u=Math.max(1,Math.hypot(l.x-r.x,l.y-r.y)), chest=(l.y+r.y)/2+u*.35;
+  const near=Math.abs(a.y-chest)<u*.95 && Math.abs(b.y-chest)<u*.95;
+  return near && (Math.abs(a.x-b.x)<u*.7 || (a.x-b.x)*(l.x-r.x)<0);
+}
+function spawn(i,W,H,now) {
+  const lane=W/players, x=lane*(i+rnd(.24,.76)), r=Math.min(W,H)*(.075), dir=DIRS[Math.floor(rnd(0,DIRS.length))];
+  targets.push({i,x,y:H*1.05,base:x,r,dir,kind:Math.floor(rnd(0,3)),born:now,age:0,lastDeflect:0});
+}
+function cut(t,h,W,H,now) {
+  t.gone=true; const i=t.i, d=combos[i]>=4?20:10; combos[i]++; cuts[i]++; scores[i]+=d;
+  const speed=Math.hypot(h.vx,h.vy)||1, nx=-h.vy/speed, ny=h.vx/speed, angle=Math.atan2(h.vy,h.vx);
+  for (const side of [-1,1]) halves.push({x:t.x,y:t.y,vx:nx*side*t.r*3,vy:ny*side*t.r*3-t.r*1.5,r:t.r,kind:t.kind,side,angle,spin:side*4,born:now});
+  flashes.push({x:t.x,y:t.y,a:angle,r:t.r,born:now});
+  sfx("dodge",{pan:t.x/W*1.4-.7}); sfx("pop",{pan:t.x/W*1.4-.7});
+  fx.hit({x:t.x,y:t.y,W,H,r:t.r,color:i?"blue":"gold",now});
+  fx.score({x:t.x,y:t.y-t.r,W,H,R:Math.min(W,H)*.055,d,text:"+"+d,player:i,color:i?"blue":"gold",now});
+}
+function object(g,t) {
+  const {x,y,r,kind}=t; g.save(); g.translate(x,y);
+  if (kind===0) {
+    g.rotate(-.25); g.fillStyle="#42c96d"; g.strokeStyle="#075c44"; g.lineWidth=r*.1; g.beginPath(); g.roundRect(-r*.55,-r*.9,r*1.1,r*1.8,r*.22); g.fill(); g.stroke();
+    g.strokeStyle="#a7ff9f"; g.lineWidth=r*.08; for(const yy of [-.45,.2,.7]) {g.beginPath();g.moveTo(-r*.5,r*yy);g.lineTo(r*.5,r*yy);g.stroke();}
+  } else if (kind===1) melon(g,0,0,r*2,r*2);
+  else { g.fillStyle="#8d65ff"; g.strokeStyle="#6ef9ff"; g.lineWidth=r*.1; g.beginPath(); for(let j=0;j<10;j++){const a=j*Math.PI/5, q=r*(j%2?.7:1);g.lineTo(Math.cos(a)*q,Math.sin(a)*q);}g.closePath();g.fill();g.stroke(); }
+  g.restore();
+}
+function arrow(g,t) { g.save(); g.font=`900 ${t.r*1.2}px sans-serif`; g.textAlign="center";g.textBaseline="middle";g.lineJoin="round";g.lineWidth=t.r*.18;g.strokeStyle="#10152c";g.strokeText(t.dir[2],t.x,t.y);g.fillStyle="#fff";g.shadowColor="#fff";g.shadowBlur=reduced.matches?0:t.r*.3;g.fillText(t.dir[2],t.x,t.y);g.restore(); }
+function shield(g,p,W,H) {
+  if(!guard(p)) return; const x=(p[15].x+p[16].x)/2,y=(p[15].y+p[16].y)/2,r=Math.min(W,H)*.09;
+  g.save();g.strokeStyle="#ffe762";g.fillStyle="#62eaff33";g.lineWidth=r*.09;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();g.stroke();g.beginPath();g.moveTo(x-r*.5,y-r*.5);g.lineTo(x+r*.5,y+r*.5);g.moveTo(x+r*.5,y-r*.5);g.lineTo(x-r*.5,y+r*.5);g.stroke();g.restore();
+}
+run({
+  scene:"balloon",track:"chip",duration:TIME,max:2,title:"방향 베기 검객",
+  help:"화살표대로 <b>크게 베고</b>, 빨간 공격은 <b>X자 방어</b>!",
+  tips:[["hand","화살표 방향으로 휙 베기"],["star","방향 딱 맞추면 두 동강!"],["bomb","빨간 경고는 양팔 X자 가드"]],
+  start(n,now) { startAt=now;players=n;scores=Array(n).fill(0);combos=Array(n).fill(0);cuts=Array(n).fill(0);hands=Array.from({length:n},()=>Array.from({length:2},()=>({prev:null,path:[]})));targets=[];halves=[];flashes=[];messages=[];attacks=[];nextSpawn=now+700;nextAttack=now+10000; },
+  draw(g,W,H,slots,now,dt) {
+    const elapsed=(now-startAt)/1000,U=Math.min(W,H);
+    if(elapsed>=TIME) return {...versus(scores),stars:Math.max(...scores)>=300?3:Math.max(...scores)>=150?2:1};
+    if(now>=nextSpawn && elapsed<TIME-2){for(let i=0;i<players;i++)spawn(i,W,H,now);nextSpawn=now+rnd(1100,1550);}
+    if(now>=nextAttack && elapsed<TIME-1.4){for(let i=0;i<players;i++)attacks.push({i,born:now});nextAttack=now+10000;beep([250,180],.1,"sawtooth",.08);}
+    if(players===2){g.save();g.strokeStyle="#ffffff55";g.setLineDash([U*.02,U*.02]);g.lineWidth=2;g.beginPath();g.moveTo(W/2,H*.15);g.lineTo(W/2,H);g.stroke();g.restore();}
+    for(let i=0;i<players;i++) {
+      const p=slots[i]; shield(g,p,W,H);
+      for(let j=0;j<2;j++) {
+        const h=hands[i][j], wrist=p?.[15+j];
+        if(!wrist || wrist.v<.4){h.prev=null;h.path=[];continue;}
+        const q={x:wrist.x,y:wrist.y,t:now}, prev=h.prev, delta=prev?(now-prev.t)/1000:0;
+        h.vx=delta>0 && delta<.25?(q.x-prev.x)/delta:0;h.vy=delta>0 && delta<.25?(q.y-prev.y)/delta:0;
+        const speed=Math.hypot(h.vx,h.vy);
+        if(prev && delta>0 && delta<.25) for(const t of targets) if(!t.gone && t.i===i && distanceToSegment(t,prev,q)<t.r) {
+          const dot=speed?(h.vx*t.dir[0]+h.vy*t.dir[1])/speed:0;
+          if(speed>U*.65 && dot>.45) cut(t,h,W,H,now);
+          else if(now-t.lastDeflect>600){t.lastDeflect=now;messages.push({x:t.x,y:t.y-t.r*1.5,text:"방향 맞춰요!",born:now,color:"#fff"});beep([760,480],.045,"square",.045);fx.hit({x:t.x,y:t.y,W,H,r:t.r*.35,color:"white",now});}
+        }
+        h.prev=q;h.path.push(q);h.path=h.path.filter(v=>now-v.t<180);
+        if(speed>U*.35 || h.path.length>1)fx.hand(g,h.path,U*.035,i===1,combos[i],now);
+      }
+    }
+    for(const t of targets) { const age=(now-t.born)/1000;t.x=t.base+Math.sin(age*1.6+t.i)*W*.015;t.y=H*(1.04-1.18*age+.27*age*age);if(age>4.2 || t.y>H+t.r && age>1)t.gone=true;if(!t.gone){object(g,t);arrow(g,t);} }
+    targets=targets.filter(t=>!t.gone);
+    for(const a of attacks) {
+      const x=W/players*(a.i+.5), y=H*.43, u=(now-a.born)/1400;
+      if(u>=1){const good=guard(slots[a.i]);scores[a.i]+=good?20:-10;if(!good)combos[a.i]=0;sfx(good?"star":"boom");fx.hit({x,y,W,H,r:U*.11,color:"gold",big:good,bomb:!good,now});fx.score({x,y,W,H,R:U*.06,d:good?20:-10,text:good?"+20":"-10",player:a.i,now});messages.push({x,y:y-U*.13,text:good?"완벽 방어!":"방어 실패!",color:good?"#ffe762":"#ff8090",born:now});a.done=true;continue;}
+      g.save();g.strokeStyle="#ff374f";g.fillStyle="#ff273b44";g.lineWidth=U*.012;g.beginPath();g.arc(x,y,U*(.22-.12*u),0,Math.PI*2);g.fill();g.stroke();g.fillStyle="#ffdb55";g.beginPath();g.arc(x,y-U*.3*(1-u),U*.04,0,Math.PI*2);g.fill();g.restore();label(g,"❌ 양팔 X자 가드!",x,H*.22,Math.min(U*.055,W/players*.09),"#ff626e");
+    }
+    attacks=attacks.filter(a=>!a.done);
+    for(const h of halves){h.x+=h.vx*dt;h.y+=h.vy*dt;h.vy+=H*1.1*dt;h.angle+=h.spin*dt;g.save();g.globalAlpha=clamp(1-(now-h.born)/1000,0,1);g.translate(h.x,h.y);g.rotate(h.angle);g.beginPath();g.rect(-h.r,h.side<0?-h.r:0,h.r*2,h.r);g.clip();object(g,{x:0,y:0,r:h.r,kind:h.kind});g.restore();} halves=halves.filter(h=>now-h.born<1000);
+    for(const f of flashes){const age=(now-f.born)/250;g.save();g.globalAlpha=1-age;g.translate(f.x,f.y);g.rotate(f.a);g.fillStyle="#fff";g.beginPath();g.moveTo(-f.r*1.8,0);g.quadraticCurveTo(0,-f.r*.4,f.r*1.8,0);g.quadraticCurveTo(0,f.r*.12,-f.r*1.8,0);g.fill();g.restore();} flashes=flashes.filter(f=>now-f.born<250);
+    for(const m of messages){g.save();g.globalAlpha=clamp(1-(now-m.born)/1000,0,1);label(g,m.text,clamp(m.x,U*.14,W-U*.14),m.y-(now-m.born)*.03,U*.045,m.color);g.restore();} messages=messages.filter(m=>now-m.born<1000);
+    scoreboard(scores.map(s=>s+"점"),Math.ceil(TIME-elapsed)+"초",elapsed>=50,combos);
+    if (/[?&]debug/.test(location.search)) window.game={scores,combos,cuts,targets,hands,attacks,guard,elapsed,W,H};
+  }
+});
+</script></body></html>

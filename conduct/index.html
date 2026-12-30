@@ -1,0 +1,61 @@
+﻿<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="../img/ar/tab-step.webp"><title>오케스트라 지휘</title></head><body>
+<script type="module">
+import { run, soundtrack, beep, sfx, label, reduced, versus } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+import { SONGS, pickSong } from "../songs.js";
+const mascot = picture("kko-proud"), clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+let audio, music, song, origin, beat, total, men;
+const segment = (p,a,b) => { const x=b.x-a.x,y=b.y-a.y,t=clamp(((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y||1),0,1); return Math.hypot(p.x-a.x-t*x,p.y-a.y-t*y); };
+function nodes(i,n,W,H) { const lane=W/n, x=lane*(i+.5), dx=Math.min(lane*.25,H*.22); return [{x,y:H*.70},{x:x-dx,y:H*.49},{x:x+dx,y:H*.49},{x,y:H*.27}]; }
+function hand(p,idx,i,n,W,H) {
+  if (!p || !p[idx] || p[idx].v < .4 || !p[11] || !p[12]) return null;
+  const mid=(p[11].x+p[12].x)/2, top=(p[11].y+p[12].y)/2, unit=Math.max(35,Math.abs(p[11].x-p[12].x));
+  return {x:clamp(W/n*(i+.5)+(p[idx].x-mid)/unit*Math.min(W/n*.30,H*.26), W/n*i+12,W/n*(i+1)-12), y:clamp(H*.49+(p[idx].y-top)/unit*H*.22,H*.16,H*.78), height:(top-p[idx].y)/unit};
+}
+function burst(m,i,node,delta,now,W,H,j) {
+  const perfect=Math.abs(delta)<=.11, d=(perfect?15:8)*(m.combo>=4?2:1); m.combo++; m.best=Math.max(m.best,m.combo); m.hits++; m.score+=d; m.done.add(j); m.message={text:(perfect?"완벽! +":"좋아! +")+d,t:now,color:perfect?"#ffe784":"#8af5ff"};
+  fx.hit({x:node.x,y:node.y,W,H,r:Math.min(W/men.length,H)*.055,color:perfect?"gold":"blue",big:perfect&&j%4===0,now});
+  fx.score({x:node.x,y:node.y,W,H,R:Math.min(W,H)*.05,d,text:"+"+d,player:i,color:perfect?"gold":"blue",now});
+  if (perfect && j%4===0) sfx("star"); else beep([perfect?784:587],.05,"triangle",.05);
+}
+run({
+  scene:"step", duration:60, max:2, title:"오케스트라 지휘",
+  help:"음악 박자에 맞춰 <b>지휘봉</b>을 휘둘러 연주하라!",
+  tips:[["hand","오른손으로 4박 지휘점 통과"],["star","왼손 높이로 음량·빛 조절"],["kko-proud","박자 딱 맞추면 환호 폭발!"]],
+  start(n,now,W,H,ac) { audio=ac; song=pickSong(); beat=60/song.bpm; total=Math.round(60*song.bpm/60); origin=audio.currentTime+.12; men=Array.from({length:n},()=>({score:0,combo:0,best:0,hits:0,done:new Set(),missed:-1,prev:null,trail:[],cue:-1,aura:0,message:null,main:16})); music=soundtrack(ac,song.id,origin,beat,total); },
+  stop() { music?.stop(); music=null; },
+  draw(g,W,H,slots,now,dt) {
+    const t=audio.currentTime, pos=(t-origin)/beat, lane=W/men.length, U=Math.min(lane,H), phase=((pos%1)+1)%1;
+    if(pos>total+.5) { const rate=Math.max(...men.map(m=>m.hits))/total; return {...versus(men.map(m=>m.score)),stars:rate>=.75?3:rate>=.45?2:1}; }
+    const grad=g.createLinearGradient(0,0,0,H); grad.addColorStop(0,"#130d31"); grad.addColorStop(.7,"#361b45"); grad.addColorStop(1,"#130d25"); g.fillStyle=grad; g.fillRect(0,0,W,H);
+    men.forEach((m,i)=>{
+      const p=slots[i], N=nodes(i,men.length,W,H), center=lane*(i+.5), next=clamp(Math.ceil(pos),0,total-1), active=N[next%4], dtime=origin+next*beat-t;
+      const right=hand(p,16,i,men.length,W,H), left=hand(p,15,i,men.length,W,H); let baton=right, other=left;
+      if (!right && left) { baton=left; other=null; }
+      const dynamics=other?clamp((other.height+.4)/1.8,0,1):.35;
+      g.save(); g.beginPath(); g.rect(i*lane,0,lane,H); g.clip();
+      g.globalAlpha=.08+dynamics*.15+(reduced.matches?0:(1-phase)*.08); g.fillStyle="#ffe9a1"; for(const k of [-1,1]) {g.beginPath();g.moveTo(center+k*lane*.2,0);g.lineTo(center+k*lane*.42,H*.82);g.lineTo(center+k*lane*.04,H*.82);g.closePath();g.fill();} g.globalAlpha=1;
+      g.strokeStyle="#ffdd7777"; g.lineWidth=Math.max(2,U*.006); g.lineJoin="round"; g.beginPath(); N.forEach((q,k)=>k?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)); g.closePath(); g.stroke();
+      const prev=N[((next-1)%4+4)%4], f=clamp(1-dtime/beat,0,1), smooth=f*f*(3-2*f), comet={x:prev.x+(active.x-prev.x)*smooth,y:prev.y+(active.y-prev.y)*smooth};
+      fx.glow(g,"gold",comet.x,comet.y,U*.09,.8); g.fillStyle="#fff9d0"; g.beginPath(); g.arc(comet.x,comet.y,U*.012,0,7);g.fill();
+      N.forEach((q,k)=>{ const hot=k===next%4; g.strokeStyle=hot?"#fff3a1":"#d4a44c";g.lineWidth=hot?4:2;g.beginPath();g.arc(q.x,q.y,U*.045,0,7);g.stroke(); if(hot&&dtime>=0){g.globalAlpha=.65;g.beginPath();g.arc(q.x,q.y,U*(.045+.09*clamp(dtime/beat,0,1)),0,7);g.stroke();g.globalAlpha=1;} label(g,String(k+1),q.x,q.y,U*.045,"#fff3c4"); });
+      label(g,"강박!",N[0].x,N[0].y+U*.09,U*.028,"#f9d98a"); label(g,"예비박",N[3].x,N[3].y-U*.08,U*.028,"#f9d98a");
+      const j=Math.round(pos), delta=t-(origin+j*beat), node=N[((j%4)+4)%4];
+      if(j>=0&&j<total&&Math.abs(delta)<=.24&&baton&&!m.done.has(j)) { const distance=m.prev?segment(node,m.prev,baton):Math.hypot(node.x-baton.x,node.y-baton.y); if(distance<U*.075) burst(m,i,node,delta,now,W,H,j); }
+      const expired=Math.min(total-1,Math.floor(pos-.24/beat)); if(expired>m.missed){ for(let k=m.missed+1;k<=expired;k++) if(k>=0&&!m.done.has(k)) m.combo=0; m.missed=expired; }
+      const cue=Math.floor(Math.max(0,pos)/8), forte=cue%2===0; if(pos>=0&&pos<total&&other&&m.cue!==cue&&(forte?other.height>.45:other.height<-.15)){m.cue=cue;m.score+=10;m.aura=1;m.message={text:"표현력 +10",t:now,color:"#ffd887"};sfx("star");}
+      m.aura=Math.max(0,m.aura-dt*.25); if(m.aura) fx.glow(g,"gold",center,H*.52,U*.5,m.aura*.4);
+      label(g,forte?"ff 포르테 · 왼손 높이":"pp 피아노 · 왼손 낮게",center,H*.85,Math.min(U*.038,lane*.038),"#ffdf9b");
+      if(baton){m.trail.push({x:baton.x,y:baton.y,t:now});m.trail=m.trail.filter(q=>now-q.t<450);if(!reduced.matches&&m.trail.length>1){g.strokeStyle="#ffe780aa";g.lineWidth=U*.014;g.lineCap="round";g.beginPath();m.trail.forEach((q,k)=>k?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y));g.stroke();}g.strokeStyle="#fff8cf";g.lineWidth=U*.012;g.lineCap="round";g.beginPath();g.moveTo(baton.x,baton.y);g.lineTo(baton.x+U*.06,baton.y-U*.1);g.stroke();fx.glow(g,"gold",baton.x,baton.y,U*.07,.7);m.prev={...baton};} else {m.prev=null;m.trail=[];label(g,"오른손을 보여 주세요",center,H*.58,U*.04,"#fff");}
+      if(m.combo>=3&&!reduced.matches) for(let k=0;k<4;k++){const y=H*.78-((now*.035+k*H*.18)% (H*.65)); label(g,["♪","♫","♬"][k%3],center+Math.sin(k*5+now/900)*lane*.3,y,U*.045,"#ffde88");}
+      if(pos>=total-4&&!reduced.matches){for(let k=0;k<8;k++){const a=k*Math.PI/4+pos;g.fillStyle="#ffe18b";g.beginPath();g.arc(center+Math.cos(a)*U*.17,H*.20+Math.sin(a)*U*.10,U*.008,0,7);g.fill();}label(g,"그랜드 피날레!",center,H*.16,U*.055,"#ffe789");}
+      if(m.message&&now-m.message.t<700) label(g,m.message.text,center,H*.39,U*.06,m.message.color);
+      if(men.length===1) mascot(g,lane*.86,H*.76,U*.13,U*.13);
+      g.restore();
+    });
+    const left=Math.ceil(Math.max(0,(total-Math.max(0,pos))*beat));scoreboard(men.map(m=>m.score),left+"초",left<=10,men.map(m=>m.combo));
+    if (/[?&]debug/.test(location.search)) window.game={song,availableSongs:Object.keys(SONGS),origin,beat,total,pos,men,slots};
+  }
+});
+</script></body></html>

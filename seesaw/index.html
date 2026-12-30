@@ -1,0 +1,76 @@
+﻿<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="../img/ar/tab-fruit.webp"><title>인간 시소</title></head><body>
+<script type="module">
+import { run, beep, sfx, label, reduced } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+const TIME = 60, gold = picture("r3d/gold"), bombImage = picture("r3d/bomb"), berryImage = picture("berry");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + Math.random() * (b - a), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+let players, t0, score, combo, board, ball, goal, berry, bombs, nextBomb, trail, lastGoal;
+function target(W, H, previous) {
+  let x, y;
+  for (let i = 0; i < 30; i++) { x = rnd(.23, .77) * W; y = rnd(.36, .70) * H; if (!previous || Math.hypot(x - previous.x, y - previous.y) > Math.min(W,H) * .25) break; }
+  return { x, y };
+}
+function resetBall(now) { ball = { u: 0, speed: 0, hop: 0, hopV: 0, falling: false, respawn: now }; trail = []; }
+function hand(p, side) {
+  if (!p) return null;
+  const a = p[15], b = p[16], valid = [a, b].filter(q => q && q.v > .35);
+  if (!valid.length) return null;
+  if (players === 1 && valid.length < 2) return null;
+  return side === 0 ? valid.reduce((x,y) => x.x < y.x ? x : y) : valid.reduce((x,y) => x.x > y.x ? x : y);
+}
+function updateBoard(slots, W, H, dt) {
+  const U = Math.min(W,H), l = hand(slots[0], 0), r = hand(slots[players > 1 ? 1 : 0], 1);
+  if (!l || !r) { board.tracked = false; return; }
+  const cx = clamp((l.x + r.x) / 2, W * .28, W * .72), cy = clamp((l.y + r.y) / 2, H * .30, H * .78);
+  const width = Math.min(W * (players > 1 ? .78 : .62), U * (players > 1 ? 1.25 : .95));
+  const angle = clamp(Math.atan2(r.y - l.y, Math.max(U * .18, r.x - l.x)), -.55, .55);
+  const k = 1 - Math.exp(-dt * 8), oldY = board.y;
+  board.x += (cx - board.x) * k; board.y += (cy - board.y) * k; board.a += (angle - board.a) * k; board.width = width; board.vy = (board.y - oldY) / Math.max(dt, .001); board.tracked = true;
+}
+function point(u, hop = 0) { return { x: board.x + Math.cos(board.a) * u + Math.sin(board.a) * hop, y: board.y + Math.sin(board.a) * u - Math.cos(board.a) * hop }; }
+function award(d, p, now, W, H, color) {
+  score = Math.max(0, score + d); fx.hit({ x:p.x, y:p.y, W, H, r:Math.min(W,H)*.045, color, bomb:d<0, now });
+  fx.score({ x:p.x, y:p.y, W, H, R:Math.min(W,H)*.06, d, text:(d>0?"+":"")+d, player:0, color, now });
+}
+run({
+  scene:"fruit", track:"fruit", duration:TIME, max:2, title:"인간 시소",
+  help:"양손으로 <b>시소 판</b>을 기울여 구슬을 골인!",
+  tips:[["hand","양손 높이로 판 기울기 조절"],["star","반짝이는 골인 구멍에 쏙!"],["bomb","폭탄은 피해요"]],
+  start(n, now, W, H) { players=n; t0=now; score=combo=0; board={x:W/2,y:H*.58,a:0,width:Math.min(W*.62,Math.min(W,H)*.95),vy:0,tracked:false}; resetBall(now); goal=target(W,H); lastGoal=goal; berry=target(W,H,goal); bombs=[]; nextBomb=now+6500; beep([523,784],.1); },
+  draw(g,W,H,slots,now,dt) {
+    const U=Math.min(W,H), elapsed=(now-t0)/1000, r=U*.025; dt=Math.min(dt,.05);
+    if (elapsed>=TIME) return {title:players>1?"협동 점수!":"최종 점수",points:score+"점",stars:score>=120?3:score>=60?2:1};
+    updateBoard(slots,W,H,dt);
+    if (!ball.falling && board.tracked) {
+      if (board.vy < -H*.8 && ball.hop===0) ball.hopV=U*.32;
+      ball.speed=(ball.speed+Math.sin(board.a)*U*.9*dt)*Math.exp(-1.2*dt); ball.u+=ball.speed*dt;
+      if (ball.hopV || ball.hop>0) { ball.hopV-=U*1.4*dt; ball.hop=Math.max(0,ball.hop+ball.hopV*dt); if (!ball.hop) ball.hopV=0; }
+      if (Math.abs(ball.u)>board.width/2) { const p=point(ball.u,r+ball.hop); ball.falling=true; ball.x=p.x; ball.y=p.y; ball.vx=Math.cos(board.a)*ball.speed; ball.vy=Math.sin(board.a)*ball.speed; ball.respawn=now+600; combo=0; sfx("drop"); }
+    }
+    if (ball.falling) { ball.vy+=U*1.6*dt; ball.x+=ball.vx*dt; ball.y+=ball.vy*dt; if(now>=ball.respawn) resetBall(now); }
+    const p=ball.falling?{x:ball.x,y:ball.y}:point(ball.u,r+ball.hop);
+    if (!ball.falling && board.tracked) {
+      if(dist(p,goal)<U*.055+r) { combo++; const d=combo>=5?20:10; award(d,goal,now,W,H,"gold"); sfx("star"); lastGoal=goal; goal=target(W,H,lastGoal); }
+      if(dist(p,berry)<U*.035+r) { award(3,berry,now,W,H,"pink"); sfx("pop"); berry=target(W,H,goal); }
+    }
+    if(now>nextBomb) { bombs.push({x:rnd(.22,.78)*W,y:rnd(.38,.7)*H,t:now,phase:rnd(0,7)}); nextBomb=now+rnd(6500,9500); }
+    for (const b of bombs) { b.x+=Math.sin((now-b.t)/900+b.phase)*U*.025*dt; if(!ball.falling&&board.tracked&&dist(p,b)<U*.045+r) { award(-5,b,now,W,H,"red"); combo=0; sfx("boom"); b.gone=true; } }
+    bombs=bombs.filter(b=>!b.gone&&now-b.t<12000);
+    const glow=reduced.matches?1:1+.12*Math.sin(now/250); fx.glow(g,"gold",goal.x,goal.y,U*.15*glow,.75);
+    g.save(); g.lineWidth=U*.009; g.strokeStyle="#fff3a0"; g.beginPath(); g.arc(goal.x,goal.y,U*.055,0,Math.PI*2); g.stroke(); g.restore(); gold(g,goal.x,goal.y,U*.075,U*.075);
+    berryImage(g,berry.x,berry.y,U*.065,U*.065); for(const b of bombs) bombImage(g,b.x,b.y,U*.09,U*.09);
+    g.save(); g.translate(board.x,board.y); g.rotate(board.a); g.lineCap="round";
+    for(const [width,color] of [[.055,"#432b3c"],[.039,"#c97832"],[.018,"#ffce79"]]) { g.lineWidth=U*width; g.strokeStyle=color; g.beginPath(); g.moveTo(-board.width/2,0); g.lineTo(board.width/2,0); g.stroke(); }
+    for(const x of [-board.width/2,board.width/2]) { g.fillStyle="#8ffff1"; g.shadowColor="#5affeb"; g.shadowBlur=U*.025; g.beginPath(); g.arc(x,0,U*.026,0,7); g.fill(); }
+    g.shadowBlur=0; g.fillStyle="#30364a"; g.beginPath(); g.roundRect(-U*.055,-U*.016,U*.11,U*.032,U*.016); g.fill(); g.fillStyle="#aaff83"; g.beginPath(); g.arc(clamp(-board.a*U*.09,-U*.035,U*.035),0,U*.011,0,7); g.fill(); g.restore();
+    if(!reduced.matches && !ball.falling) { trail.push({...p}); if(trail.length>7) trail.shift(); g.save(); trail.forEach((q,i)=>{g.fillStyle=`rgba(105,239,255,${i/trail.length*.25})`; g.beginPath(); g.arc(q.x,q.y,r*i/trail.length,0,7); g.fill();}); g.restore(); }
+    if(dist(p,goal)<U*.13) fx.glow(g,"gold",p.x,p.y,U*.09,.6);
+    const gradient=g.createRadialGradient(p.x-r*.35,p.y-r*.4,r*.05,p.x,p.y,r); gradient.addColorStop(0,"#ffffff"); gradient.addColorStop(.35,"#91faff"); gradient.addColorStop(1,"#165bd0"); g.fillStyle=gradient; g.beginPath(); g.arc(p.x,p.y,r,0,7); g.fill();
+    if(!reduced.matches) { g.save(); g.translate(p.x,p.y); g.rotate(ball.u/(r||1)); g.fillStyle="#ffffffaa"; g.beginPath(); g.arc(r*.4,0,r*.15,0,7); g.fill(); g.restore(); }
+    if(!board.tracked) label(g,players>1?"두 사람 모두 손을 보여 주세요":"양손을 보여 주세요",W/2,H*.23,U*.05,"#fff");
+    scoreboard([score+"점"],Math.max(0,Math.ceil(TIME-elapsed))+"초",TIME-elapsed<=10,[combo]);
+    if (/[?&]debug/.test(location.search)) window.game={board,ball,goal,berry,bombs,score,combo,players,elapsed};
+  }
+});
+</script></body></html>
