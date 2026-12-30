@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-mugung.webp"><title>영차 줄다리기 (시험판)</title></head><body>
+<script type="module">
+// 시험판: 노래 박자에 맞춰 몸을 낮추며 줄을 당긴다. 상대가 크게 당길 때 줄을 놓으면 상대가 벌렁 넘어진다
+import { run, beep, sfx, label, reduced, soundtrack } from "../motionkit.js";
+import { picture, scoreboard, fx, SIDES } from "../motionart.js";
+import { SONGS } from "../songs.js";
+// 손맛을 맞추는 값. DROP: 당긴 것으로 보는 몸이나 손의 내려감(어깨너비 배수), LATE: 인식이 늦는 만큼(초), WINDOW: 인정 시간(초)
+const TIME = 60, DROP = .22, LATE = .13, WINDOW = .34, SHOW = 3;
+const kko = { pull: picture("kko-point"), fall: picture("kko-run"), win: picture("kko-proud") };
+const ICON = { pull: ["⬇", "#ffe83d"], hold: ["✋", "#ff8a9a"], big: ["💪", "#ffb03a"], end: ["", ""] };
+let n, ac, music, origin, step, t0, men, pos, wins, beatNo, events, calls, wonAt, winner, roundAt, tumble, drops, round;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const say = (text, side, now, color = "#ffe83d", size = 1) => { calls = calls.filter(c => c.side !== side); calls.push({ text, side, color, size, t: now }); };
+
+// 박자마다 할 일. 8박 묶음: 당기기 5번 뒤 버티기 한 번, 또는 으라차차(크게 당기기) 한 번과 숨 고르기
+function event(k) {
+  if (events[k]) return events[k];
+  const b = k % 8, bar = Math.floor(k / 8), kind = k < 2 ? "end" : b < 5 ? "pull" : b === 6 ? (bar % 3 === 1 ? "hold" : "big") : "end";
+  return events[k] = { kind, by: kind === "big" ? (n === 1 ? 1 : bar % 2) : -1, best: men.map(() => 9), moved: men.map(() => false), up: men.map(() => false), done: false };
+}
+function read(m, p, dt) {
+  if (!p || [11, 12, 15, 16].some(k => p[k].v < .35)) { m.seen = false; return; }
+  const sy = (p[11].y + p[12].y) / 2, sx = (p[11].x + p[12].x) / 2, wy = (p[15].y + p[16].y) / 2;
+  m.u = Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), p[23].v > .5 ? ((p[23].y + p[24].y) / 2 - sy) * .65 : 0, 1);
+  m.seen = true; m.x = sx; m.y = sy; m.hand = { x: (p[15].x + p[16].x) / 2, y: wy };
+  m.base ??= sy; m.arm ??= wy - sy;
+  m.base += (sy - m.base) * Math.min(1, dt * (sy < m.base ? 3 : .35)); const reach = wy - sy; m.arm += (reach - m.arm) * Math.min(1, dt * (reach < m.arm ? 3 : .6));   // 선 키와 팔 높이. 내려간 자세로는 기준이 천천히 바뀐다
+  const body = (sy - m.base) / m.u, arm = (reach - m.arm) / m.u;
+  m.low = Math.max(body, arm * .7); m.up = p[15].y < sy - m.u * .15 && p[16].y < sy - m.u * .15;
+  m.fired = false; if (m.low < DROP * .45) m.ready = true; if (m.ready && m.low > DROP && !m.up) { m.ready = false; m.fired = true; }
+}
+const push = (i, d) => pos += (i ? 1 : -1) * d;   // pos -1: 왼쪽 승리, 1: 오른쪽 승리
+function fall(i, now) { tumble = { side: i, t: now }; sfx("boom"); sfx("dodge"); }
+
+function settle(e, now) {   // 박자가 지나면 결과를 매긴다
+  e.done = true; const grow = 1 + Math.max(0, (now - roundAt) / 1000 - 8) / 14;
+  if (e.kind === "pull") {
+    men.forEach((m, i) => {
+      const err = e.best[i]; if (err > WINDOW) return void (m.combo = 0);
+      const fine = err < .13; m.combo++; push(i, (.25 - err * .32) * (m.combo >= 5 ? 1.25 : 1) * grow);
+      say(fine ? "완벽!" : "좋아!", i, now, fine ? "#ffe83d" : "#8dff7a", fine ? 1 : .8);
+    });
+    if (n === 1 && Math.random() > .12) push(1, (.11 + Math.min(.06, wins[0] * .02)) * grow);
+  } else if (e.kind === "hold") men.forEach((m, i) => {
+    if (e.moved[i]) { push(i, -.22); say("미끄덩!", i, now, "#ff8a9a"); sfx("drop"); } else if (m.seen) say("잘 버텼다!", i, now, "#8dff7a", .8);
+  }); else if (e.kind === "big") {
+    const a = e.by, b = 1 - a, pulled = n === 1 || e.best[a] <= WINDOW, let_go = e.up[b];
+    if (pulled && let_go) { push(b, .5); fall(a, now); say("벌러덩!!", a, now, "#ff8a9a", 1.4); say("놓기 성공!", b, now, "#8dff7a", 1.2); }
+    else if (pulled) { push(a, .34); say("으악, 끌려간다!", b, now, "#ff8a9a"); if (n > 1) say("으라차차!", a, now, "#ffe83d", 1.3); sfx("bounce"); }
+    else if (let_go) { push(a, .16); say("헛손질!", b, now, "#ff8a9a"); }
+  }
+}
+
+function rope(g, a, b, mark, U, now) {
+  const sag = U * .05, my = (a.y + b.y) / 2 + sag, jig = reduced.matches ? 0 : Math.sin(now / 30) * U * .003;
+  g.save(); g.lineCap = "round";
+  for (const [w, c] of [[.05, "#4a2c17"], [.036, "#d9a45c"]]) { g.lineWidth = U * w; g.strokeStyle = c; g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo((a.x + b.x) / 2, my + jig, b.x, b.y); g.stroke(); }
+  const at = t => ({ x: (1 - t) ** 2 * a.x + 2 * t * (1 - t) * (a.x + b.x) / 2 + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * t * (1 - t) * (my + jig) + t * t * b.y });
+  g.strokeStyle = "#8a5a2b"; g.lineWidth = U * .006;
+  for (let i = 1; i < 30; i++) { const p = at(i / 30); g.beginPath(); g.moveTo(p.x - U * .008, p.y + U * .015); g.lineTo(p.x + U * .008, p.y - U * .015); g.stroke(); }
+  const t = clamp((mark - a.x) / (b.x - a.x || 1), .04, .96), p = at(t), w = reduced.matches ? 0 : Math.sin(now / 140) * U * .012;
+  g.fillStyle = "#ff2f4a"; g.strokeStyle = "#7a0d20"; g.lineWidth = U * .006; g.lineJoin = "round";
+  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + s * U * .045 + w, p.y + U * .11); g.lineTo(p.x + s * U * .012 + w, p.y + U * .095); g.closePath(); g.fill(); g.stroke(); }
+  g.beginPath(); g.arc(p.x, p.y, U * .032, 0, 7); g.fill(); g.stroke(); g.restore();
+}
+function mud(g, x, y, U, now) {
+  g.save(); g.fillStyle = "#5a3418e0"; g.strokeStyle = "#3a200e"; g.lineWidth = U * .008; g.beginPath(); g.ellipse(x, y, U * .24, U * .055, 0, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = "#8a5a30"; for (let i = 0; i < 4; i++) { const k = reduced.matches ? .5 : (now / 1400 + i * .27) % 1; g.beginPath(); g.arc(x + (i - 1.5) * U * .09, y - U * .005, U * .016 * Math.sin(k * Math.PI), 0, 7); g.fill(); }
+  g.restore();
+}
+function splash(x, y, U, now) { if (!reduced.matches) for (let i = 0; i < 46; i++) { const a = -Math.PI * (.12 + Math.random() * .76), v = U * (.4 + Math.random() * .9); drops.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: U * (.008 + Math.random() * .022), t: now }); } }
+// 아래쪽 박자판: 다음 할 일이 흘러와 가운데 고리에 닿는 순간이 박자다
+function lane(g, k, W, H, U) {
+  const y = H * .88, half = Math.min(W * .3, U * .55), r = U * .045;
+  g.save(); g.fillStyle = "#0a1238c8"; g.beginPath(); g.roundRect(W / 2 - half - r * 1.4, y - r * 1.35, half * 2 + r * 2.8, r * 2.7, r * 1.35); g.fill();
+  g.strokeStyle = "#fff"; g.lineWidth = U * .008; g.beginPath(); g.arc(W / 2, y, r * 1.2, 0, 7); g.stroke(); g.restore();
+  for (let j = Math.floor(k) - 1; j <= k + SHOW; j++) {
+    if (j < 0) continue; const e = event(j), d = j - k, x = W / 2 + d / SHOW * half; if (e.kind === "end" || d < -.7) continue;
+    const [icon, color] = ICON[e.kind], s = r * (e.kind === "big" ? 1.25 : 1); g.save(); g.globalAlpha = d < 0 ? 1 + d : 1; g.fillStyle = color; g.beginPath(); g.arc(x, y, s * .9, 0, 7); g.fill(); g.restore();
+    label(g, icon, x, y, s * 1.1, "#fff");
+  }
+}
+
+run({
+  scene: "mugung", duration: TIME, max: 2,
+  title: "영차 줄다리기",
+  help: "박자에 맞춰 <b>몸을 낮추며</b> 줄을 당겨요!",
+  tips: [["hand", "영차! 박자에 무릎을 굽혀 당기기"], ["bomb", "버텨! 에는 꼼짝 말기"], ["kko-point", "상대가 으라차차! 하면 만세!"]],
+  start(players, now, W, H, audio) {
+    n = players; ac = audio; t0 = roundAt = now; step = 120 / SONGS.trot.bpm; origin = ac.currentTime + .1; music = soundtrack(ac, "trot", origin, step / 2, Math.round(TIME / step * 2));
+    men = Array.from({ length: n }, () => ({ combo: 0, ready: true, seen: false })); pos = 0; wins = [0, 0]; beatNo = -1; events = []; calls = []; drops = []; wonAt = 0; tumble = null; round = 1;
+  },
+  stop() { music?.stop(); music = null; },
+  draw(g, W, H, slots, now, dt) {
+    const U = Math.min(W, H), el = (now - t0) / 1000, k = (ac.currentTime - origin) / step, names = n === 1 ? ["나", "꼬꼬"] : SIDES[2];
+    if (el >= TIME) {
+      const [a, b] = wins, side = a !== b ? +(b > a) : Math.abs(pos) < .02 ? -1 : +(pos > 0);
+      return { title: side < 0 ? "무승부!" : n === 1 ? (side ? "꼬꼬 승리!" : "꼬꼬를 이겼다!") : names[side] + " 승리!", points: `${a} : ${b}`, stars: n > 1 || side === 0 ? 3 : a ? 2 : 1 };
+    }
+    men.forEach((m, i) => read(m, slots[i], dt));
+    // 판정
+    const near = Math.max(0, Math.round(k - LATE / step));
+    if (!wonAt) {
+      men.forEach((m, i) => {
+        const e = event(near), off = Math.abs((k - near) * step - LATE);
+        if (m.fired) { e.best[i] = Math.min(e.best[i], off); if (e.kind === "hold") e.moved[i] = true; if (e.kind === "end" || off > WINDOW) m.combo = 0; }
+        if (m.seen && m.up && (k - near) * step > -.45) e.up[i] = true;
+        // 상대가 크게 당기지 않는데 손을 놓으면 줄이 끌려간다
+        if (m.seen && m.up && e.kind === "pull") push(i, -dt * .25);
+      });
+      for (let j = Math.max(0, near - 2); j <= near; j++) { const e = event(j); if (!e.done && (k - j) * step > WINDOW + LATE) settle(e, now); }
+    }
+    const b = Math.floor(k);
+    if (b !== beatNo && b >= 0) {
+      beatNo = b; const kind = event(b).kind; if (kind === "pull") beep([110, 82], .07, "sine", .5); else if (kind === "hold") beep(330, .15, "square", .07); else if (kind === "big") beep([98, 65], .12, "sawtooth", .2);
+      const next = event(b + 1); if (next.kind === "big") beep([523, 659], .1, "square", .07);
+    }
+    // 승부
+    const mudX = n === 1 ? W * .68 : W / 2, floor = H * .77;
+    if (!wonAt && Math.abs(pos) >= 1) { winner = +(pos > 0); wins[winner]++; wonAt = now; say(names[winner] + " 승리!", 2, now, "#ffe83d", 1.6); sfx("boom"); sfx("star"); splash(mudX, floor, U, now); fx.hit({ x: mudX, y: floor, W, H, r: U * .16, color: "gold", big: true, now }); }
+    if (wonAt && now - wonAt > 2100) { wonAt = 0; pos = 0; roundAt = now; round++; tumble = null; men.forEach(m => m.combo = 0); for (let j = 0; j <= near + 1; j++) event(j).done = true; }
+    pos = clamp(pos, -1, 1);
+    // 그림
+    mud(g, mudX, floor, U, now);
+    const hold = m => m?.seen ? { x: m.hand.x, y: m.hand.y } : null, up = m => m?.seen && m.up;
+    const h0 = hold(men[0]) || { x: W * (n === 1 ? .45 : .2), y: H * .6 }; let h1;
+    if (n === 1) {
+      const lost = wonAt && winner === 0, a = tumble ? clamp((now - tumble.t) / 1100, 0, 1) : 1, down = lost || a < 1, s = Math.min(U * .46, W * .3), pull = event(near).kind === "pull" || event(near).kind === "big" ? Math.max(0, 1 - Math.abs(k - near) * 3) : 0;
+      const x = lost ? mudX + (W * .88 - mudX) * Math.max(0, 1 - (now - wonAt) / 300) : W * .88 + pos * W * .05, y = lost ? floor - s * .22 : H * .58;
+      g.save(); g.translate(x, y); if (!reduced.matches) g.rotate(down ? (lost ? 1.7 : Math.sin(a * Math.PI) * 1.8) : pull * .22); (down ? kko.fall : wonAt ? kko.win : kko.pull)(g, 0, 0, 0, s); g.restore();
+      h1 = { x: x - s * .26, y: y + s * .08 };
+    } else h1 = hold(men[1]) || { x: W * .8, y: H * .6 };
+    const a = up(men[0]) ? { x: h0.x + U * .12, y: H * .7 } : h0, c = n > 1 && up(men[1]) ? { x: h1.x - U * .12, y: H * .7 } : h1;   // 손을 들면 줄이 손에서 떨어진다
+    rope(g, a, c, (a.x + c.x) / 2 + pos * Math.abs(c.x - a.x) * .42, U, now);
+    if (wonAt && n > 1) label(g, "풍덩!", W * (winner ? .25 : .75), H * .7, U * .11, "#c98a55");
+    if (wonAt && n === 1 && winner) label(g, "내가 풍덩…", men[0].x || W * .4, H * .7, U * .09, "#c98a55");
+    drops = drops.filter(d => now - d.t < 1100); g.fillStyle = "#6b3f1f"; for (const d of drops) { d.vy += H * 1.6 * dt; d.x += d.vx * dt; d.y += d.vy * dt; g.beginPath(); g.arc(d.x, d.y, d.r, 0, 7); g.fill(); }
+    if (!wonAt) {
+      const e = event(Math.max(0, Math.ceil(k - .35))), wait = (Math.ceil(k - .35) - k), size = Math.min(U * .1, W * .07), y = H * .2;
+      if (e.kind === "big") {
+        if (n === 1) label(g, "만세! 줄을 놔!!", W * .4, y, size * 1.05, "#8dff7a"), label(g, "으라차차!", W * .84, H * .27, size * .8, "#ff8a9a");
+        else [0, 1].forEach(i => label(g, i === e.by ? "크게 당겨!!" : "만세! 놔!!", W * (i * .5 + .25), y, size * .85, i === e.by ? "#ffb03a" : "#8dff7a"));
+      } else if (e.kind === "hold") label(g, "버텨! 꼼짝 마!", W / 2, y, size, "#ff8a9a");
+      else if (e.kind === "pull") label(g, wait > .12 ? "여엉~" : "차!!", W / 2, y, size * (wait > .12 ? .85 : 1.25), "#ffe83d");
+      lane(g, k, W, H, U);
+    }
+    calls = calls.filter(w => now - w.t < (w.side === 2 ? 1900 : 800));
+    for (const w of calls) label(g, w.text, w.side === 2 ? W / 2 : n === 1 ? (w.side ? W * .8 : men[0].x || W * .4) : W * (w.side * .5 + .25), H * (w.side === 2 ? .2 : .68) - (reduced.matches ? 0 : (now - w.t) * U * .00004), Math.min(U * .075, W * .055) * w.size, w.color);
+    slots.forEach((p, i) => { if (!p) label(g, "화면 안으로 와 주세요", W * (n === 1 ? .4 : i * .5 + .25), H * .5, Math.min(U * .05, W / n * .07)); });
+    scoreboard(wins.map((w, i) => (n === 1 ? names[i] + " " : "") + w + "승"), Math.ceil(TIME - el) + "초", TIME - el <= 10);
+    if (/[?&]debug/.test(location.search)) window.game = { k, step, event, pos, wins, men, round };   // 가상 플레이어 검사용
+  }
+});
+</script></body></html>

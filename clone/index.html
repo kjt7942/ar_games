@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-laser.webp"><title>분신술 대작전 (시험판)</title></head><body>
+<script type="module">
+// 시험판: 판마다 내 움직임을 녹화해 두고, 다음 판부터 옆에 분신으로 불러내 함께 뛴다
+import { run, beep, sfx, label, reduced } from "../motionkit.js";
+import { picture, scoreboard, fx } from "../motionart.js";
+// 손맛을 맞추는 값. HIT: 손이 표적에 닿은 것으로 보는 거리(어깨너비 배수), SYNC: 합체로 인정하는 시간(초), LATE: 인식이 늦는 만큼(초)
+const PLAY = 12, INTRO = 2, ROUND = PLAY + INTRO, TOTAL = ROUND * 4 + 4, HIT = .55, SYNC = .5, LATE = .12;
+const COLORS = ["#38edff", "#ff68d9", "#8dff7a"], TITLE = ["별을 모아라!", "분신과 동시에!", "셋이서 합체!", "왕꼬꼬를 터뜨려!"];
+const HOW = ["지금 움직임이 분신이 돼요", "고리가 닫힐 때 노란 별을 짚어요", "고리가 닫힐 때 노란 별을 짚어요", "다 같이 마구 때려요!"];
+const LIMBS = [[11, 12], [11, 13, 15], [12, 14, 16], [11, 23, 25, 27], [12, 24, 26, 28], [23, 24]], KEEP = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+// 표적 자리: 어깨 가운데에서 몇 어깨너비 떨어졌는지. 팔을 내리거나 들고만 있으면 닿지 않는 곳만 쓴다
+const SPOTS = [[-1.7, -.35], [1.7, -.35], [-1.5, -1.55], [1.5, -1.55], [0, -2], [-1.75, .45], [1.75, .45]];
+const star = picture("r3d/gold"), king = picture("kko-point");
+let n, t0, records, current, sampled, round, score, combo, stars, team, nextTeam, boss, bodies, words;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const say = (text, x, y, now, color = "#ffe83d", size = 1) => words.push({ text, x, y, color, size, t: now });
+
+function measure(p) {
+  const x = (p[11].x + p[12].x) / 2, y = (p[11].y + p[12].y) / 2;
+  return { x, y, u: Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), p[23].v > .5 ? ((p[23].y + p[24].y) / 2 - y) * .65 : 0, 1) };
+}
+const hands = p => p ? [15, 16].filter(k => p[k].v > .4).map(k => ({ x: p[k].x, y: p[k].y, speed: p[k].speed ?? Math.hypot(p[k].dx, p[k].dy) })) : [];
+
+// 녹화한 판 k의 t초 모습. 분신은 내 몸에 겹치지 않게 옆으로 옮겨 세운다
+function clone(k, t, W, extra = 0) {
+  const rec = records[k]; if (!rec?.length) return [];
+  let i = rec.findIndex(f => f.t > t); if (i < 0) i = rec.length - 1;
+  const b = rec[i], a = rec[Math.max(0, i - 1)], f = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 1;
+  const shift = [[-.29, .29, -.15], [-.13, .13, 0]][n - 1][k] * W + extra;
+  return b.people.map((q, j) => {
+    const o = a.people[j]; if (!q) return null;
+    return Object.fromEntries(KEEP.map(m => [m, { ...q[m], x: (o ? o[m].x + (q[m].x - o[m].x) * f : q[m].x) + shift, y: o ? o[m].y + (q[m].y - o[m].y) * f : q[m].y }]));
+  }).filter(Boolean);
+}
+
+function spot(b, r, W, H, before) {
+  const free = SPOTS.filter((_, i) => i !== before), k = SPOTS.indexOf(free[Math.floor(Math.random() * free.length)]), [x, y] = SPOTS[k];
+  return { k, x: clamp(b.x + x * b.u, r, W - r), y: clamp(b.y + y * b.u, H * .16 + r, H * .86), r };
+}
+// 합체 과제: at초에 분신의 손이 가 있을 자리와, 같은 순간 내가 짚을 자리
+function plan(at, W, H, U) {
+  const need = [];
+  for (let k = 0; k < round; k++) {
+    const p = clone(k, at, W)[team ? team.turn % n : 0] || clone(k, at, W)[0]; if (!p) continue;
+    const c = measure(p), far = hands(p).sort((a, b) => dist(b, c) - dist(a, c))[0];
+    if (far) need.push({ x: far.x, y: far.y, r: U * .05, clone: k });
+  }
+  bodies.forEach((b, i) => { if (b) need.push({ ...spot(b, U * .055, W, H, team?.need.find(q => q.who === i)?.k), who: i, best: 9 }); });
+  return { at, need, turn: (team?.turn || 0) + 1, made: at - 1.9 };
+}
+
+function ninja(g, p, color, U, alpha = .62) {
+  const u = measure(p).u, path = new Path2D();
+  for (const limb of LIMBS) limb.forEach((k, i) => path[i ? "lineTo" : "moveTo"](p[k].x, p[k].y));
+  g.save(); g.lineCap = g.lineJoin = "round"; g.globalAlpha = alpha; g.shadowColor = color; g.shadowBlur = reduced.matches ? 0 : U * .03;
+  g.strokeStyle = color; g.lineWidth = u * .34; g.stroke(path); g.shadowBlur = 0;
+  g.fillStyle = "#141a3a"; g.beginPath(); [11, 12, 24, 23].forEach((k, i) => g[i ? "lineTo" : "moveTo"](p[k].x, p[k].y)); g.closePath(); g.fill();
+  const x = p[0].x, y = p[0].y - u * .1, r = u * .42;
+  g.globalAlpha = Math.min(1, alpha + .25); g.fillStyle = "#141a3a"; g.strokeStyle = color; g.lineWidth = r * .14; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = "#ffe0bd"; g.beginPath(); g.roundRect(x - r * .75, y - r * .2, r * 1.5, r * .5, r * .2); g.fill();
+  g.fillStyle = "#141a3a"; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(x + s * r * .35, y + r * .05, r * .12, r * .17, 0, 0, 7); g.fill(); }
+  g.fillStyle = color; g.fillRect(x - r * .95, y - r * .52, r * 1.9, r * .28);   // 머리띠
+  const wave = reduced.matches ? 0 : Math.sin(performance.now() / 120) * r * .2;
+  g.strokeStyle = color; g.lineWidth = r * .2; g.beginPath(); g.moveTo(x + r * .9, y - r * .4); g.quadraticCurveTo(x + r * 1.5, y - r * .6 + wave, x + r * 2, y - r * .2 - wave); g.stroke();
+  g.restore();
+}
+function ring(g, q, left, color) {   // 남은 시간만큼 넓은 고리가 표적으로 줄어든다
+  g.save(); g.strokeStyle = color; g.lineWidth = q.r * .16; g.beginPath(); g.arc(q.x, q.y, q.r * (1.15 + Math.max(0, left) * 1.5), 0, 7); g.stroke();
+  g.fillStyle = color; g.globalAlpha = .28; g.beginPath(); g.arc(q.x, q.y, q.r * 1.15, 0, 7); g.fill(); g.restore();
+}
+function gain(d, x, y, W, H, U, now, player = 0) {
+  score += d; fx.score({ x, y, W, H, R: U * .06, d, text: "+" + d, player, color: "gold", now });
+}
+
+function collect(g, live, now, W, H, U) {   // 1판: 별은 하나씩 나오고, 짚으면 다음 별이 바로 나온다
+  bodies.forEach((b, i) => {
+    if (!b) return; stars[i] ||= { ...spot(b, U * .055, W, H), t: now };
+    const q = stars[i], hit = hands(live[i]).some(h => dist(h, q) < b.u * HIT), s = q.r * 2.4 * (reduced.matches ? 1 : clamp((now - q.t) / 150, .2, 1) * (1 + .08 * Math.sin(now / 120)));
+    fx.glow(g, "gold", q.x, q.y, q.r * 2.4, .7); star(g, q.x, q.y, s, s);
+    if (!hit) return;
+    combo++; sfx("star"); fx.hit({ x: q.x, y: q.y, W, H, r: q.r, color: "gold", now }); gain(5, q.x, q.y, W, H, U, now);
+    stars[i] = { ...spot(b, U * .055, W, H, q.k), t: now };
+  });
+}
+function together(g, live, t, now, W, H, U) {   // 2·3판: 분신이 자기 자리를 짚는 순간에 맞춰 나도 짚는다
+  if (!team && t > nextTeam && nextTeam + 2 < PLAY) team = plan(nextTeam + 1.9, W, H, U);
+  if (!team) return;
+  const left = team.at - t, mine = team.need.filter(q => q.who !== undefined);
+  for (const q of mine) {
+    const b = bodies[q.who]; if (b && hands(live[q.who]).some(h => dist(h, q) < b.u * HIT)) q.best = Math.min(q.best, Math.abs(t - LATE - team.at));
+    q.in = q.best < SYNC;
+  }
+  g.save(); g.strokeStyle = "#fff"; g.lineWidth = U * .006; g.setLineDash([U * .02, U * .02]); g.lineDashOffset = -now / 20; g.globalAlpha = .7; g.beginPath();
+  team.need.forEach((q, i) => g[i ? "lineTo" : "moveTo"](q.x, q.y)); if (team.need.length > 2) g.closePath(); g.stroke(); g.restore();
+  for (const q of team.need) { ring(g, q, left, q.who === undefined ? COLORS[q.clone] : q.in ? "#8dff7a" : "#ffe83d"); if (q.who !== undefined) star(g, q.x, q.y, q.r * 2.2, q.r * 2.2); }
+  if (!team.tick && left < .02) { team.tick = true; beep(880, .08, "square", .08); }
+  if (left > -(SYNC + LATE) && !(left < -LATE && mine.every(q => q.in))) return;
+  const ok = mine.length && mine.every(q => q.in), cx = team.need.reduce((s, q) => s + q.x, 0) / team.need.length;
+  if (ok) {
+    combo++; const d = (round === 1 ? 20 : 30) * (combo >= 5 ? 2 : 1);
+    for (const q of team.need) fx.hit({ x: q.x, y: q.y, W, H, r: q.r, color: q.who === undefined ? "blue" : "gold", big: true, now });
+    gain(d, mine[0].x, mine[0].y, W, H, U, now); sfx("boom"); sfx("star"); say(round === 1 ? "동시 성공!" : "합체!!", W / 2, H * .82, now, "#8dff7a", 1.3);
+  } else { combo = 0; sfx("drop"); say("아깝다!", W / 2, H * .82, now, "#ff9a9a"); }
+  nextTeam = team.at + (round === 1 ? .55 : .35); const turn = team.turn, need = team.need; team = null; plan.last = { turn, need };
+}
+function fight(g, live, ghosts, t, now, W, H, U) {   // 4판: 분신이 때린 것도 똑같이 센다
+  const b = bodies.find(Boolean); boss ||= { hp: 40 + 25 * (n - 1), max: 40 + 25 * (n - 1), x: W / 2, y: H * .4, hits: new Map(), puff: 0, r: U * .16 };
+  if (b && !boss.dead) {
+    const side = Math.floor(t / 3) % 2 ? 1 : -1, to = n > 1 ? { x: W / 2 + Math.sin(t * 1.5) * U * .08, y: b.y - b.u * .2 } : { x: b.x + side * b.u * 1.9, y: b.y - b.u * .3 };
+    boss.x += (to.x - boss.x) * .1; boss.y += (to.y - boss.y) * .1; boss.r = b.u * (n > 1 ? 1.35 : 1) * (1 + .35 * (1 - boss.hp / boss.max));
+  }
+  boss.puff *= .88;
+  if (!boss.dead) {
+    const wob = reduced.matches ? 0 : Math.sin(now / 45) * boss.puff * .15, s = boss.r * 2 * (1 + boss.puff * .12);
+    g.save(); g.translate(boss.x, boss.y); g.rotate(wob); g.fillStyle = "#ff6b8155"; g.strokeStyle = "#fff"; g.lineWidth = U * .008; g.beginPath(); g.arc(0, 0, s / 2, 0, 7); g.fill(); g.stroke();
+    king(g, 0, 0, s * .82, s * .82 * 1); g.restore();
+    [...live.map((p, i) => [p, "나" + i, "#ffe83d"]), ...ghosts].forEach(([p, id, color]) => hands(p).forEach((h, k) => {
+      const key = id + k; if (boss.dead || h.speed < .45 || dist(h, boss) > boss.r * 1.15 || now - (boss.hits.get(key) || 0) < 260) return;
+      boss.hits.set(key, now); boss.hp--; boss.puff = 1; combo++; score += 2; sfx("pop", { pan: boss.x / W * 1.4 - .7 });
+      say("팡!", h.x, h.y, now, color, .7);
+      if (boss.hp > 0) return;
+      boss.dead = now; const bonus = 50 + Math.round((PLAY - t) * 5); sfx("boom"); sfx("star");
+      for (let i = 0; i < 5; i++) fx.hit({ x: boss.x + Math.cos(i * 1.26) * boss.r * .7, y: boss.y + Math.sin(i * 1.26) * boss.r * .7, W, H, r: U * .1, color: ["gold", "pink", "blue"][i % 3], big: true, now });
+      gain(bonus, boss.x, boss.y, W, H, U, now); say("펑!! 왕꼬꼬 격파!", W / 2, H * .8, now, "#ffe83d", 1.5);
+    }));
+    g.fillStyle = "#0a1238cc"; g.fillRect(W * .3, H * .9, W * .32, U * .03); g.fillStyle = "#ff4d6d"; g.fillRect(W * .3, H * .9, W * .32 * boss.hp / boss.max, U * .03);
+  }
+}
+
+run({
+  scene: "laser", track: "chip", duration: TOTAL, max: 2,
+  title: "분신술 대작전",
+  help: "내 움직임이 <b>분신</b>으로 남아 다음 판에 함께 뛰어요!",
+  tips: [["star", "별을 짚는 동작이 그대로 녹화!"], ["hand", "분신과 같은 순간에 짚으면 합체"], ["kko-point", "마지막엔 다 같이 왕꼬꼬 격파!"]],
+  start(players, now) {
+    n = players; t0 = now; records = []; current = []; sampled = 0; round = -1; score = combo = 0; stars = []; team = boss = null; nextTeam = .3; words = []; bodies = Array(n).fill(null);
+  },
+  draw(g, W, H, slots, now) {
+    const U = Math.min(W, H), el = (now - t0) / 1000, r = Math.min(4, Math.floor(el / ROUND)), t = el - r * ROUND - INTRO;
+    if (el >= TOTAL) return { title: n > 1 ? "협동 점수!" : "최종 점수", points: score + "점", stars: score >= 260 ? 3 : score >= 120 ? 2 : 1 };
+    slots.forEach((p, i) => { if (p) bodies[i] = measure(p); });
+    if (r !== round) {
+      if (round >= 0 && round < 3) records.push(current);
+      round = r; current = []; stars = []; team = null; nextTeam = .3; sampled = 0;
+      if (r > 0 && r < 4) { sfx("zap"); beep([392, 523, 784], .08); }
+    }
+    if (round === 4) {   // 마무리: 분신들과 나란히 춤추기
+      records.forEach((_, k) => clone(k, 2 + (el - ROUND * 4) * 1.6, W).forEach(p => ninja(g, p, COLORS[k], U, .8)));
+      label(g, "분신 댄스 타임!", W / 2, H * .85, U * .09, "#ffe83d");
+      if (now - sampled > 400) { sampled = now; fx.hit({ x: Math.random() * W, y: H * (.2 + Math.random() * .3), W, H, r: U * .05, color: ["gold", "pink", "blue"][Math.floor(Math.random() * 3)], now }); }
+    } else {
+      const ghosts = records.flatMap((_, k) => clone(k, Math.max(0, t), W).map((p, i) => [p, `분신${k}-${i}-`, COLORS[k]]));
+      ghosts.forEach(([p, , color]) => ninja(g, p, color, U, t < 0 ? .62 * clamp((t + INTRO) / INTRO, 0, 1) : .62));
+      if (t < 0) {
+        g.save(); g.fillStyle = "#0a1238d0"; g.fillRect(0, H * .7, W, H * .2); g.restore();
+        label(g, `${round + 1}판  ${TITLE[round]}`, W / 2, H * .765, Math.min(U * .085, W * .075), "#ffe83d"); label(g, HOW[round], W / 2, H * .85, Math.min(U * .05, W * .05), "#fff");
+      } else {
+        if (round < 3 && now - sampled >= 50) {
+          sampled = now; current.push({ t, people: slots.map(p => p && Object.fromEntries(KEEP.map(k => [k, { x: p[k].x, y: p[k].y, v: p[k].v, speed: Math.hypot(p[k].dx, p[k].dy) }]))) });
+        }
+        if (round < 3) { g.fillStyle = Math.floor(now / 500) % 2 || reduced.matches ? "#ff3b4e" : "#ff3b4e55"; g.beginPath(); g.arc(U * .06, H * .93, U * .018, 0, 7); g.fill(); label(g, "분신 녹화 중", U * .09, H * .935, U * .036, "#fff", "left"); }
+        if (round === 0) collect(g, slots, now, W, H, U);
+        else if (round < 3) together(g, slots, t, now, W, H, U);
+        else fight(g, slots, ghosts, t, now, W, H, U);
+      }
+    }
+    slots.forEach((p, i) => { if (!p) label(g, "화면 안으로 와 주세요", W * (i + .5) / n, H * .6, Math.min(U * .05, W / n * .07)); });
+    words = words.filter(w => now - w.t < 900);
+    for (const w of words) label(g, w.text, w.x, w.y - (reduced.matches ? 0 : (now - w.t) * U * .00006), U * .07 * w.size, w.color);
+    scoreboard([score + "점"], Math.ceil(TOTAL - el) + "초", TOTAL - el <= 10, [combo]);
+    if (/[?&]debug/.test(location.search)) window.game = { round, t, stars, team, boss, score, bodies };   // 가상 플레이어 검사용
+  }
+});
+</script></body></html>

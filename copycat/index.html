@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-mugung.webp"><title>따라쟁이 눈덩이</title></head><body>
+<script type="module">
+// 따라쟁이 눈덩이: 포즈를 기억해 순서대로 따라하고 새 포즈를 더해 눈덩이를 키우는 파티 게임
+import { run, beep, sfx, label, stand, reduced, versus } from "../motionkit.js";
+import { picture, scoreboard, fx, SIDES } from "../motionart.js";
+
+const TIME = 95, kkoPoint = picture("kko-point"), kkoProud = picture("kko-proud");
+const COLORS = ["#ff6b8b", "#4ceeff", "#ffe44d", "#7dff6b", "#c07dff", "#ff9f43"];
+const NEUTRAL = { lw: [-.7, 1.4], rw: [.7, 1.4], le: [-.65, .8], re: [.65, .8], lean: 0, squat: 0 };
+// 꼬꼬의 우스꽝스러운 기본 포즈 10종 (차렷·단순 만세와 뚜렷이 다름)
+const SILLY = [
+  { name: "슈퍼맨", lw: [-1.1, -1.1], rw: [.5, .7], le: [-.8, -.5], re: [.6, .4], lean: -.25, squat: 0 },
+  { name: "주전자", lw: [-1.2, -.1], rw: [.45, .85], le: [-.85, .1], re: [.85, .55], lean: -.35, squat: .1 },
+  { name: "닭 날개", lw: [-.55, .35], rw: [.55, .35], le: [-1.05, .15], re: [1.05, .15], lean: 0, squat: .25 },
+  { name: "닌자 쭈그려", lw: [-.1, -.6], rw: [1.15, .45], le: [-.55, .05], re: [.8, .3], lean: .2, squat: .55 },
+  { name: "태권 찌르기", lw: [-.35, .45], rw: [1.25, -.1], le: [-.75, .3], re: [.85, 0], lean: .25, squat: .45 },
+  { name: "로봇 출동", lw: [-.95, -.75], rw: [.95, .65], le: [-.9, .05], re: [.9, .1], lean: 0, squat: 0 },
+  { name: "피사의 탑", lw: [-1.15, .25], rw: [1.15, -.55], le: [-.8, .15], re: [.8, -.25], lean: .45, squat: 0 },
+  { name: "개구리 점프", lw: [-1, .9], rw: [1, .9], le: [-.85, .45], re: [.85, .45], lean: 0, squat: .6 },
+  { name: "디스코 킹", lw: [-.45, .8], rw: [1.1, -1.15], le: [-.75, .5], re: [.8, -.55], lean: .3, squat: .1 },
+  { name: "크로스 엑스", lw: [.35, -.15], rw: [-.35, -.15], le: [-.55, .35], re: [.55, .35], lean: 0, squat: .3 }
+];
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let players, t0, phase, pT, turn, step, chain, scores, misses, alive, bestChain, stMem, deck;
+let bestSim, holdGood, curSim, turnPot, judgeRes, mockText, rollAng, beatTick, banner;
+
+function nextSilly() {
+  if (!deck.length) deck = SILLY.map((_, i) => i).sort(() => Math.random() - .5);
+  let idx = deck.pop(), prev = chain.at(-1);
+  if (prev && SILLY[idx].name === prev.name) { deck.unshift(idx); idx = deck.pop(); }
+  return { ...SILLY[idx], color: COLORS[chain.length % COLORS.length], by: -1 };
+}
+
+function getPose(p, m, H, dt) {
+  if (!p || p[11].v <= .4 || p[12].v <= .4) return null;
+  const sx = (p[11].x + p[12].x) / 2, sy = (p[11].y + p[12].y) / 2;
+  const sw = Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), hipOk = p[23].v > .4 && p[24].v > .4;
+  const hx = hipOk ? (p[23].x + p[24].x) / 2 : sx, hy = hipOk ? (p[23].y + p[24].y) / 2 : sy + sw * 1.5;
+  const u = Math.max(sw, (hy - sy) * .65, 24);
+  stand(m, sy, u, H, dt);
+  if (p[15].v <= .4 || p[16].v <= .4) return null;
+  const rel = k => [(p[k].x - sx) / u, (p[k].y - sy) / u], lw = rel(15), rw = rel(16);
+  const le = p[13].v > .4 ? rel(13) : [(lw[0] - .5) / 2, lw[1] / 2], re = p[14].v > .4 ? rel(14) : [(rw[0] + .5) / 2, rw[1] / 2];
+  return { lw, rw, le, re, lean: hipOk ? clamp((sx - hx) / u, -1, 1) : 0, squat: clamp((sy - m.rest) / u, -.4, 1.1) };
+}
+
+function poseDist(a, b) {
+  const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  return (d(a.lw, b.lw) + d(a.rw, b.rw)) * .36 + (d(a.le, b.le) + d(a.re, b.re)) * .12
+    + Math.abs(a.lean - b.lean) * .25 + Math.abs(a.squat - b.squat) * .25;
+}
+const simOf = (a, b) => clamp(1 - poseDist(a, b) / 1.35, 0, 1);
+const laneX = (i, W) => (i + .5) * W / players;
+function setPhase(ph, now) { phase = ph; pT = now; beatTick = 4; bestSim = holdGood = curSim = 0; }
+function nextAlive(from) { for (let k = 1; k <= players; k++) { const i = (from + k) % players; if (alive[i]) return i; } return from; }
+
+function finishResult() {
+  if (players === 1) return { title: "최장 포즈 행렬", points: `${bestChain}개 (${scores[0]}점)`, stars: bestChain >= 6 ? 3 : bestChain >= 3 ? 2 : 1 };
+  const top = Math.max(...scores), surv = alive.map((a, i) => a ? i : -1).filter(i => i >= 0);
+  if (surv.length === 1) return { title: SIDES[players][surv[0]] + " 최후 생존!", points: scores.join(" : "), stars: top >= 100 ? 3 : top >= 50 ? 2 : 1 };
+  if (players === 2) return { ...versus(scores), stars: top >= 100 ? 3 : top >= 50 ? 2 : 1 };
+  const win = scores.map((s, i) => s === top ? i : -1).filter(i => i >= 0);
+  return { title: win.length > 1 ? "공동 우승!" : SIDES[3][win[0]] + " 승리!", points: scores.join(" : "), stars: top >= 100 ? 3 : top >= 50 ? 2 : 1 };
+}
+
+// 큼직한 컬러 스틱 피겨 포즈 카드
+function drawCard(g, pose, x, y, size, hidden, num, badge) {
+  const w = size, h = size * 1.18;
+  g.save(); g.translate(x, y);
+  g.fillStyle = "rgba(10,18,52,.86)"; g.strokeStyle = hidden ? "#ffe83d" : pose?.color || "#fff"; g.lineWidth = size * .055;
+  g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, size * .12); g.fill(); g.stroke();
+  if (hidden) {
+    label(g, "?", 0, -h * .04, size * .56, "#ffe83d");
+    label(g, `#${num} 포즈`, 0, h * .34, size * .16, "#fff");
+  } else if (pose) {
+    const s = size * .22, ox = pose.lean * s * .65, oy = -h * .12 + pose.squat * s * .42;
+    const hip = [0, oy + s * 1.15 - pose.squat * s * .25], pt = a => [ox + a[0] * s, oy + a[1] * s];
+    const lw = pt(pose.lw), rw = pt(pose.rw), le = pt(pose.le), re = pt(pose.re), kneeY = hip[1] + s * (.55 - pose.squat * .22);
+    const seg = (pts, col, lw0) => {
+      g.lineCap = g.lineJoin = "round"; g.beginPath();
+      pts.forEach((q, k) => g[k ? "lineTo" : "moveTo"](q[0], q[1]));
+      g.strokeStyle = "#101842"; g.lineWidth = lw0 + size * .032; g.stroke(); g.strokeStyle = col; g.lineWidth = lw0; g.stroke();
+    };
+    seg([[hip[0] - s * .25, hip[1]], [-s * (.38 + pose.squat * .25), kneeY], [-s * .35, h * .24]], "#7cc4ff", size * .065);
+    seg([[hip[0] + s * .25, hip[1]], [s * (.38 + pose.squat * .25), kneeY], [s * .35, h * .24]], "#7cc4ff", size * .065);
+    seg([[ox, oy], hip], pose.color, size * .09);
+    seg([[ox - s * .48, oy], le, lw], "#ffe83d", size * .065); seg([[ox + s * .48, oy], re, rw], "#ff85c0", size * .065);
+    for (const q of [lw, rw]) { g.fillStyle = "#fff"; g.strokeStyle = "#101842"; g.lineWidth = size * .02; g.beginPath(); g.arc(q[0], q[1], size * .055, 0, 7); g.fill(); g.stroke(); }
+    const hy = oy - s * .68, hr = size * .13;
+    g.fillStyle = "#fff3d1"; g.strokeStyle = "#101842"; g.lineWidth = size * .025; g.beginPath(); g.arc(ox, hy, hr, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#1b2452"; g.beginPath(); g.arc(ox - hr * .32, hy - hr * .1, hr * .14, 0, 7); g.arc(ox + hr * .32, hy - hr * .1, hr * .14, 0, 7); g.fill();
+    g.strokeStyle = "#e0526c"; g.lineWidth = hr * .14; g.beginPath(); g.arc(ox, hy + hr * .12, hr * .32, .2, Math.PI - .2); g.stroke();
+    label(g, `#${num} ${pose.name}`, 0, h * .39, Math.max(size * .16, size * .14), "#fff");
+  }
+  if (badge) label(g, badge.t, 0, -h * .48, size * .22, badge.c);
+  g.restore();
+}
+
+// 라운드마다 커지는 굴러가는 눈덩이
+function drawSnowball(g, x, y, U, count, now) {
+  const r = U * Math.min(.105, .042 + count * .0085), bob = reduced.matches ? 0 : Math.abs(Math.sin(now / 260)) * r * .14;
+  g.save(); g.translate(x, y - bob);
+  fx.shadow(g, 0, r * .92 + bob, r * 1.05, r * .28, .35);
+  const gr = g.createRadialGradient(-r * .3, -r * .35, r * .1, 0, 0, r);
+  gr.addColorStop(0, "#fff"); gr.addColorStop(.65, "#dff4ff"); gr.addColorStop(1, "#8cc9f8");
+  g.fillStyle = gr; g.strokeStyle = "#163570"; g.lineWidth = Math.max(3, r * .1); g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.stroke();
+  g.save(); g.rotate(reduced.matches ? 0 : rollAng); g.strokeStyle = "#9bd4ff"; g.lineWidth = r * .07; g.lineCap = "round";
+  for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, r * .62, i * 2.1, i * 2.1 + .8); g.stroke(); }
+  g.restore();
+  g.fillStyle = "#162552"; g.beginPath(); g.arc(-r * .26, -r * .08, r * .11, 0, 7); g.arc(r * .26, -r * .08, r * .11, 0, 7); g.fill();
+  g.fillStyle = "#ff8fb3aa"; g.beginPath(); g.arc(-r * .44, r * .08, r * .12, 0, 7); g.arc(r * .44, r * .08, r * .12, 0, 7); g.fill();
+  g.strokeStyle = "#162552"; g.lineWidth = r * .08; g.beginPath(); g.arc(0, r * .05, r * .22, .2, Math.PI - .2); g.stroke();
+  label(g, `눈덩이 ×${count}`, 0, r + U * .032, U * .04, "#dff7ff");
+  g.restore();
+}
+
+run({
+  scene: "mugung", track: "trot", duration: TIME, max: 3, title: "따라쟁이 눈덩이",
+  help: "포즈를 <b>순서대로 따라하고</b> 하나씩 추가!",
+  tips: [["kko-point", "포즈 대장이 포즈 등록!"], ["hand", "기억해서 순서대로 따라하기!"], ["star", "눈덩이를 크게 굴려요!"]],
+  start(n, now) {
+    players = n; t0 = now; chain = []; scores = Array(n).fill(0); misses = Array(n).fill(0); alive = Array(n).fill(true);
+    stMem = Array.from({ length: n }, () => ({})); deck = []; turn = step = bestChain = turnPot = rollAng = 0;
+    mockText = ""; banner = judgeRes = null;
+    if (n === 1) { chain.push(nextSilly()); setPhase("kko_add", now); beep([523, 659, 784], .1); }
+    else { setPhase("capture", now); beep([440, 659], .1); }
+  },
+  draw(g, W, H, slots, now, dt) {
+    const U = Math.min(W, H), el = (now - t0) / 1000, pEl = (now - pT) / 1000, port = H > W;
+    rollAng += dt * (1.2 + chain.length * .25);
+    if (el >= TIME && phase !== "finale") { setPhase("finale", now); sfx("star"); }
+    if (phase === "finale") {
+      if (pEl >= 1.2) return finishResult();
+      kkoProud(g, W / 2, H * .44, 0, U * .38);
+      drawSnowball(g, W / 2, H * .74, U * 1.25, Math.max(1, chain.length), now);
+      label(g, players === 1 ? `최장 ${bestChain}개 완성!` : "눈덩이 대폭발! 종료!", W / 2, H * .22, U * .075, "#ffe83d");
+      scoreboard(players < 3 ? scores.map(s => players === 1 ? `${bestChain}연속` : s + "점") : [], "0초", true);
+      return;
+    }
+
+    const poses = slots.map((p, i) => getPose(p, stMem[i], H, dt)), actPose = poses[turn];
+    if (phase === "kko_add") {
+      if (pEl >= 1.9) { step = turnPot = 0; setPhase("repeat", now); }
+    } else if (phase === "capture") {
+      const left = 3 - Math.floor(pEl);
+      if (left < beatTick && left > 0) { beatTick = left; beep(left === 1 ? 784 : 523, .1); }
+      if (pEl >= 3) {
+        const prev = chain.at(-1), boring = !actPose || poseDist(actPose, NEUTRAL) < .55 || (prev && poseDist(actPose, prev) < .48);
+        if (boring) {
+          chain.push(nextSilly());
+          mockText = !actPose ? "안 보여! 꼬꼬 포즈로!" : prev && poseDist(actPose, prev) < .48 ? "똑같잖아! 꼬꼬 포즈 써!" : "너무 밋밋해! 이걸로 해!";
+          sfx("bounce");
+        } else {
+          chain.push({ ...actPose, name: `${SIDES[players][turn]} 포즈`, color: COLORS[chain.length % COLORS.length], by: turn });
+          scores[turn] += 5; mockText = ""; sfx("pop");
+          fx.hit({ x: laneX(turn, W), y: H * .45, W, H, r: U * .06, color: "gold", now });
+          fx.score({ x: laneX(turn, W), y: H * .36, W, H, R: U * .055, d: 5, text: "+5", player: turn, color: "gold", now });
+        }
+        setPhase("show", now);
+      }
+    } else if (phase === "show") {
+      if (pEl >= (mockText ? 1.45 : 1.05)) { turn = nextAlive(turn); step = turnPot = 0; setPhase("repeat", now); }
+    } else if (phase === "repeat") {
+      const target = chain[step], dur = Math.max(1.3, 1.85 - chain.length * .04);
+      curSim = actPose && target ? simOf(actPose, target) : 0;
+      if (pEl > .25) bestSim = Math.max(bestSim, curSim);
+      holdGood = curSim >= .78 && pEl > .35 ? holdGood + dt : 0;
+      if (holdGood >= .15 || pEl >= dur) {
+        const s = Math.max(bestSim, curSim), ok = s >= .58, perf = s >= .76;
+        judgeRes = { ok, text: perf ? "완벽!" : ok ? "좋아!" : "삐끗!", color: perf ? "#ffe83d" : ok ? "#7dff6b" : "#ff6b6b" };
+        if (ok) {
+          turnPot += perf ? 15 : 10; sfx(perf ? "star" : "pop");
+          fx.hit({ x: laneX(turn, W), y: H * .46, W, H, r: U * .055, color: perf ? "gold" : "lime", big: perf, now });
+        } else {
+          misses[turn]++; turnPot = 0; sfx("drop");
+          fx.hit({ x: laneX(turn, W), y: H * .46, W, H, r: U * .06, color: "red", bomb: true, now });
+        }
+        setPhase("judge", now);
+      }
+    } else if (phase === "judge" && pEl >= (judgeRes.ok ? .65 : .95)) {
+      if (judgeRes.ok) {
+        step++;
+        if (step < chain.length) setPhase("repeat", now);
+        else {
+          const bank = turnPot + chain.length * 5; scores[turn] += bank; turnPot = 0; sfx("star");
+          fx.score({ x: laneX(turn, W), y: H * .34, W, H, R: U * .065, d: bank, text: "+" + bank, player: turn, color: "gold", now });
+          if (players === 1) {
+            bestChain = Math.max(bestChain, chain.length); banner = { t: `${chain.length}연속 성공!`, c: "#ffe83d", until: now + 1100 };
+            chain.push(nextSilly()); setPhase("kko_add", now);
+          } else { banner = { t: "전부 성공! 새 포즈 추가!", c: "#7dff6b", until: now + 1100 }; setPhase("capture", now); }
+        }
+      } else if (players === 1) {
+        if (misses[0] >= 3) { setPhase("finale", now); sfx("drop"); } else { step = turnPot = 0; setPhase("repeat", now); }
+      } else {
+        if (misses[turn] >= 2) { alive[turn] = false; sfx("boom"); banner = { t: `${SIDES[players][turn]} 탈락!`, c: "#ff6b6b", until: now + 1200 }; }
+        if (alive.filter(Boolean).length <= 1) { setPhase("finale", now); sfx("star"); }
+        else { turn = nextAlive(turn); step = turnPot = 0; setPhase("repeat", now); }
+      }
+    }
+
+    // 레인 하이라이트 & 휴식/탈락 표시
+    if (players > 1) {
+      for (let i = 0; i < players; i++) {
+        const lx = i * W / players, lw = W / players, cx = lx + lw / 2, isAct = i === turn && alive[i];
+        g.save();
+        if (isAct) { g.strokeStyle = "#ffe83d"; g.lineWidth = Math.max(4, U * .01); g.strokeRect(lx + 4, H * .13, lw - 8, H * .83); g.fillStyle = "rgba(255,232,61,.08)"; g.fillRect(lx + 4, H * .13, lw - 8, H * .83); }
+        else { g.fillStyle = alive[i] ? "rgba(8,14,42,.24)" : "rgba(40,8,16,.46)"; g.fillRect(lx + 2, H * .13, lw - 4, H * .83); label(g, alive[i] ? "쉬는 중, 구경!" : "탈락!", cx, H * .865, Math.min(U * .04, lw * .095), alive[i] ? "#cde8ff" : "#ff7878"); }
+        const hrt = "♥".repeat(Math.max(0, 2 - misses[i])) + "♡".repeat(Math.min(2, misses[i]));
+        label(g, players === 3 ? `${SIDES[3][i]} ${scores[i]}점 ${hrt}` : hrt, cx, H * .16, Math.min(U * .04, lw * .09), isAct ? "#ffe83d" : "#ff7fa8");
+        g.restore();
+      }
+    } else label(g, "기회 " + "♥".repeat(Math.max(0, 3 - misses[0])) + "♡".repeat(Math.min(3, misses[0])), W * .84, H * .16, U * .044, "#ff7fa8");
+
+    // 상단 안내 배너: 한 번에 하나만 얼굴 위 안전 영역(topY)에 순차 표시
+    const topY = players === 3 ? H * .22 : H * .20, who = players > 1 ? SIDES[players][turn] + " " : "", hasB = banner && now < banner.until;
+    if (hasB) label(g, banner.t, W / 2, topY, U * .054, banner.c);
+    else if (phase === "kko_add") label(g, `꼬꼬의 #${chain.length} 포즈: ${chain.at(-1).name}!`, W / 2, topY, U * .054, "#ffe83d");
+    else if (phase === "capture") label(g, `${who}포즈 대장! ${Math.max(1, Math.ceil(3 - pEl))}`, W / 2, topY, U * .062, "#ffe83d");
+    else if (phase === "show") label(g, mockText || `새 포즈 #${chain.length} 등록!`, W / 2, topY, U * .052, mockText ? "#ff9ef2" : "#7dff6b");
+    else if (phase === "repeat") label(g, `${who}따라해! (${step + 1}/${chain.length})`, W / 2, topY, U * .056, "#4ceeff");
+    else if (phase === "judge" && judgeRes) label(g, judgeRes.text, W / 2, topY, U * .076, judgeRes.color);
+
+    // 포즈 카드 & 눈덩이 & 유사도 게이지 (하단 휴식 라벨과 겹치지 않게 중하단 배치)
+    const cardSize = U * (port ? .26 : .24), cardX = W * .155, cardY = players === 1 && !port ? H * .54 : H * .61;
+    const snowX = W * .835, snowY = players === 1 && !port ? H * .58 : H * .61;
+    if (phase === "kko_add" || phase === "show") { drawCard(g, chain.at(-1), cardX, cardY, cardSize, false, chain.length); if (phase === "kko_add" || mockText) kkoPoint(g, snowX, snowY - U * .06, 0, U * .24); }
+    else if (phase === "repeat") {
+      drawCard(g, chain[step], cardX, cardY, cardSize, true, step + 1);
+      const bw = U * .3, bh = U * .036, bx = W / 2 - bw / 2, by = H * .855;
+      g.fillStyle = "rgba(10,18,52,.8)"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill(); g.stroke();
+      g.fillStyle = curSim >= .76 ? "#ffe83d" : curSim >= .58 ? "#7dff6b" : "#4ceeff"; g.beginPath(); g.roundRect(bx + 3, by + 3, Math.max(0, (bw - 6) * curSim), bh - 6, bh / 2); g.fill();
+      label(g, curSim >= .76 ? "완벽!" : curSim >= .58 ? "좋아!" : "포즈 맞추기", W / 2, by - U * .032, U * .04, "#fff");
+    } else if (phase === "judge") drawCard(g, chain[step], cardX, cardY, cardSize, false, step + 1, { t: judgeRes.text, c: judgeRes.color });
+    if (chain.length > 0 && phase !== "kko_add" && !(phase === "show" && mockText)) drawSnowball(g, snowX, snowY, U, chain.length, now);
+    if (chain.length > 0) {
+      const n = chain.length, sp = Math.min(U * .04, W * .42 / Math.max(1, n)), x0 = W / 2 - (n - 1) * sp / 2;
+      for (let k = 0; k < n; k++) { g.fillStyle = k < step ? "#7dff6b" : k === step && phase === "repeat" ? "#ffe83d" : "#ffffff66"; g.beginPath(); g.arc(x0 + k * sp, H * .775, U * (k === step && phase === "repeat" ? .014 : .009), 0, 7); g.fill(); }
+    }
+
+    const rem = Math.max(0, Math.ceil(TIME - el));
+    scoreboard(players === 1 ? [`${bestChain}연속`] : players === 2 ? scores.map(s => s + "점") : [], rem + "초", rem <= 10);
+    if (/[?&]debug/.test(location.search)) window.game = { phase, turn, step, chain, scores, misses, alive, bestChain, el, players, curSim, stats: { scores, bestChain, chainLen: chain.length, misses } };
+  }
+});
+</script></body></html>

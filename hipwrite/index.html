@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../img/ar/tab-balloon.webp"><title>엉덩이 글씨 퀴즈</title></head><body>
+<script type="module">
+// 엉덩이 글씨 퀴즈: 골반 움직임으로 투명 칠판에 네온 크레용 글씨를 쓰고, 솔로는 점선 따라그리기, 다인은 손 들기 퀴즈!
+import { run, beep, sfx, label, reduced, versus } from "../motionkit.js";
+import { picture, scoreboard, fx, SIDES } from "../motionart.js";
+
+const kkoBack = picture("kko-back"), kkoProud = picture("kko-proud");
+const CRAYONS = ["#ff66b2", "#ffe83d", "#4ceeff", "#7dff6b", "#ff9c30", "#c77dff"];
+// 1음절 글자·도형·숫자 목록 (첫 점은 중앙에서 충분히 멀어 가만히 있으면 통과 불가)
+const WORDS = [
+  { t: "8", solo: 1, s: [[[0,-.66],[-.42,-.38],[0,0],[.44,.38],[0,.66],[-.44,.38],[0,0],[.42,-.38],[0,-.66]]] },
+  { t: "별", solo: 1, s: [[[0,-.7],[.22,-.04],[.46,.62],[-.12,.22],[-.66,-.18],[0,-.18],[.66,-.18],[.12,.22],[-.46,.62],[-.22,-.04],[0,-.7]]] },
+  { t: "하트", solo: 1, s: [[[0,-.36],[-.46,-.68],[-.7,-.2],[-.38,.26],[0,.7],[.38,.26],[.7,-.2],[.46,-.68],[0,-.36]]] },
+  { t: "3", solo: 1, s: [[[-.46,-.64],[.34,-.64],[.44,-.24],[-.12,0],[.46,.26],[.34,.66],[-.46,.64]]] },
+  { t: "S", solo: 1, s: [[[.46,-.56],[0,-.68],[-.46,-.38],[0,0],[.46,.38],[0,.68],[-.46,.56]]] },
+  { t: "달", solo: 1, s: [[[.38,-.66],[-.22,-.48],[-.54,0],[-.22,.48],[.38,.66],[.08,.34],[-.06,0],[.08,-.34],[.38,-.66]]] },
+  { t: "산", solo: 1, s: [[[0,-.66],[-.52,.04]],[[0,-.66],[.52,.04]],[[-.44,.22],[-.44,.64],[.48,.64]]] },
+  { t: "가", solo: 1, s: [[[-.62,-.48],[-.08,-.48],[-.16,.54]],[[.28,-.64],[.28,.64]],[[.28,0],[.66,0]]] },
+  { t: "나", s: [[[-.58,-.5],[-.58,.46],[-.04,.46]],[[.28,-.64],[.28,.64]],[[.28,0],[.66,0]]] },
+  { t: "소", s: [[[0,-.64],[-.46,-.04]],[[0,-.64],[.46,-.04]],[[0,.12],[0,.54]],[[-.58,.54],[.58,.54]]] },
+  { t: "곰", s: [[[-.44,-.66],[.4,-.66],[.36,-.22]],[[0,-.14],[0,.12]],[[-.56,.12],[.56,.12]],[[-.38,.3],[.38,.3],[.38,.68],[-.38,.68],[-.38,.3]]] },
+  { t: "코", s: [[[-.44,-.64],[.4,-.64],[.34,-.06]],[[-.4,-.34],[.36,-.34]],[[0,.1],[0,.54]],[[-.56,.54],[.56,.54]]] },
+  { t: "물", s: [[[-.38,-.66],[.38,-.66],[.38,-.22],[-.38,-.22],[-.38,-.66]],[[-.56,-.02],[.56,-.02]],[[0,-.02],[0,.28]],[[-.4,.42],[.4,.42],[-.4,.68],[.4,.68]]] },
+  { t: "새", s: [[[-.3,-.54],[-.64,.44]],[[-.3,-.54],[-.02,.44]],[[.22,-.6],[.22,.6]],[[.58,-.6],[.58,.6]],[[.22,0],[.58,0]]] }
+];
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let players, t0, limit, phase, pT, round, writer, scores, word, choices, ansIdx, picks;
+let anchor, penUp, cursor, prevCur, strokes, drawLen, fallback, wigVel, soloIdx, cps, cpIdx, accSum, accCnt, shapesDone, msg;
+
+function buildCheckpoints(w) {
+  const out = [];
+  for (const st of w.s) for (let i = 0; i < st.length; i++) {
+    const a = st[i], b = st[i + 1]; out.push(a);
+    if (b && Math.hypot(b[0] - a[0], b[1] - a[1]) > .46) out.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+  }
+  return out;
+}
+function boardRect(W, H) { const p = H > W; return { x: W / 2, y: p ? H * .33 : H * .395, w: p ? W * .84 : W * .52, h: p ? H * .27 : H * .37 }; }
+const bScale = B => ({ x: Math.min(B.w * .44, B.h * .58), y: B.h * .42 });
+function resetDraw() { anchor = prevCur = null; penUp = false; cursor = { x: 0, y: 0 }; strokes = []; drawLen = wigVel = 0; }
+
+function startRound(r, now) {
+  round = r; resetDraw(); picks = Array(players).fill(-1);
+  if (players === 1) {
+    const list = WORDS.filter(w => w.solo); word = list[soloIdx++ % list.length];
+    cps = buildCheckpoints(word); cpIdx = accSum = accCnt = 0; phase = "solo"; pT = now; return;
+  }
+  writer = r === 3 && players === 3 ? scores.indexOf(Math.min(...scores)) : r % players;
+  const pool = [...WORDS].sort(() => Math.random() - .5); word = pool[0];
+  choices = [word.t, pool[1].t, pool[2].t].sort(() => Math.random() - .5); ansIdx = choices.indexOf(word.t);
+  phase = "reveal"; pT = now; beep([523, 659], .09);
+}
+
+function trackHip(p, dt) {
+  if (!p) return false;
+  const hipOk = p[23].v > .4 && p[24].v > .4, shOk = p[11].v > .4 && p[12].v > .4;
+  if (!hipOk && !shOk) return false;
+  const sx = shOk ? (p[11].x + p[12].x) / 2 : (p[23].x + p[24].x) / 2, sy = shOk ? (p[11].y + p[12].y) / 2 : (p[23].y + p[24].y) / 2 - 120;
+  const hx = hipOk ? (p[23].x + p[24].x) / 2 : sx, hy = hipOk ? (p[23].y + p[24].y) / 2 : sy;
+  const u = Math.max(shOk ? Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y) : 80, hipOk && shOk ? (hy - sy) * .65 : 0, 36);
+  fallback = !hipOk;
+  if (!anchor) anchor = { x: hx, y: hy };
+  else { const k = 1 - Math.exp(-dt * (Math.hypot(hx - anchor.x, hy - anchor.y) / u > .75 ? .55 : .14)); anchor.x += (hx - anchor.x) * k; anchor.y += (hy - anchor.y) * k; }
+  const nx = clamp((hx - anchor.x) / u * 3.5, -1, 1), ny = clamp((hy - anchor.y) / u * 3.8, -1, 1), oldX = cursor.x;
+  const f = 1 - Math.exp(-dt * 18); cursor.x += (nx - cursor.x) * f; cursor.y += (ny - cursor.y) * f;
+  wigVel = wigVel * .82 + (cursor.x - oldX) / Math.max(dt, .01) * .18;
+  const th = sy - u * (penUp ? .12 : .24);
+  penUp = (p[15].v > .4 && p[15].y < th) || (p[16].v > .4 && p[16].y < th);
+  return true;
+}
+
+function handPick(p) {
+  if (!p || p[11].v <= .4 || p[12].v <= .4) return -1;
+  const sy = (p[11].y + p[12].y) / 2, u = Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), 30);
+  const lUp = p[15].v > .4 && p[15].y < sy - u * .22, rUp = p[16].v > .4 && p[16].y < sy - u * .22;
+  return lUp && rUp ? 1 : lUp ? 0 : rUp ? 2 : -1;
+}
+
+function finishResult() {
+  if (players === 1) return { title: `완성 ${shapesDone}개`, points: scores[0] + "점", stars: scores[0] >= 150 ? 3 : scores[0] >= 75 ? 2 : 1 };
+  const top = Math.max(...scores), win = scores.map((s, i) => s === top ? i : -1).filter(i => i >= 0);
+  if (players === 2) return { ...versus(scores), stars: top >= 70 ? 3 : top >= 35 ? 2 : 1 };
+  return { title: win.length > 1 ? "공동 우승!" : SIDES[3][win[0]] + " 승리!", points: scores.join(" : "), stars: top >= 70 ? 3 : top >= 35 ? 2 : 1 };
+}
+
+function drawHandIcon(g, kind, x, y, s) {
+  g.save(); g.translate(x, y); g.lineCap = g.lineJoin = "round";
+  g.fillStyle = "#ffe83d"; g.strokeStyle = "#101842"; g.lineWidth = s * .14; g.beginPath(); g.arc(0, -s * .42, s * .22, 0, 7); g.fill(); g.stroke();
+  g.strokeStyle = "#fff"; g.lineWidth = s * .16; g.beginPath(); g.moveTo(0, -s * .16); g.lineTo(0, s * .42); g.stroke();
+  const lUp = kind !== 2, rUp = kind !== 0;
+  g.strokeStyle = lUp ? "#7dff6b" : "#9db0d8"; g.beginPath(); g.moveTo(0, -s * .05); g.lineTo(-s * .46, lUp ? -s * .52 : s * .34); g.stroke();
+  g.strokeStyle = rUp ? "#4ceeff" : "#9db0d8"; g.beginPath(); g.moveTo(0, -s * .05); g.lineTo(s * .46, rUp ? -s * .52 : s * .34); g.stroke();
+  g.restore();
+}
+
+function drawBoard(g, B, U, now) {
+  const sc = bScale(B), toPx = q => ({ x: B.x + q[0] * sc.x, y: B.y + q[1] * sc.y });
+  g.save();
+  g.fillStyle = "rgba(14,24,58,.44)"; g.strokeStyle = "#ffe83d"; g.lineWidth = Math.max(4, U * .01);
+  g.beginPath(); g.roundRect(B.x - B.w / 2, B.y - B.h / 2, B.w, B.h, U * .035); g.fill(); g.stroke();
+  if (players === 1 && word) {
+    g.save(); g.strokeStyle = "rgba(255,255,255,.42)"; g.lineWidth = U * .014; g.lineCap = "round"; g.setLineDash([U * .022, U * .022]);
+    for (const st of word.s) { g.beginPath(); st.forEach((q, k) => { const p = toPx(q); g[k ? "lineTo" : "moveTo"](p.x, p.y); }); g.stroke(); }
+    g.setLineDash([]);
+    cps.forEach((q, k) => {
+      const p = toPx(q), cur = k === cpIdx, pulse = cur && !reduced.matches ? 1 + .22 * Math.sin(now / 150) : 1;
+      g.fillStyle = k < cpIdx ? "#7dff6b" : cur ? "#ffe83d" : "rgba(255,255,255,.35)"; g.strokeStyle = "#101842"; g.lineWidth = 3;
+      g.beginPath(); g.arc(p.x, p.y, U * (cur ? .024 : .013) * pulse, 0, 7); g.fill(); g.stroke();
+      if (cur && k === 0) label(g, "출발!", p.x, p.y - U * .048, U * .04, "#ffe83d");
+    });
+    g.restore();
+  }
+  g.lineCap = g.lineJoin = "round";
+  for (const st of strokes) {
+    if (st.pts.length < 2) continue;
+    g.beginPath(); st.pts.forEach((q, k) => { const p = toPx([q.x, q.y]); g[k ? "lineTo" : "moveTo"](p.x, p.y); });
+    g.strokeStyle = st.col + "55"; g.lineWidth = U * .044; g.stroke();
+    g.strokeStyle = st.col; g.lineWidth = U * .024; g.stroke();
+    g.strokeStyle = "#fff"; g.lineWidth = U * .008; g.stroke();
+  }
+  if (phase === "solo" || phase === "draw") {
+    const p = toPx([cursor.x, cursor.y]), lift = penUp ? -U * .045 : 0;
+    const tilt = reduced.matches ? 0 : clamp(wigVel * .16, -.42, .42) + Math.sin(now / 180) * .06;
+    if (!penUp) fx.glow(g, "pink", p.x, p.y, U * .085, .75);
+    g.save(); g.translate(p.x, p.y + lift); g.rotate(tilt); if (penUp) g.globalAlpha = .62;
+    kkoBack(g, 0, -U * .02, 0, U * .18); g.restore();
+    g.fillStyle = penUp ? "#ffffff88" : "#ffe83d"; g.strokeStyle = "#101842"; g.lineWidth = 3;
+    g.beginPath(); g.arc(p.x, p.y, U * (penUp ? .012 : .018), 0, 7); g.fill(); g.stroke();
+  }
+  g.restore();
+}
+
+run({
+  scene: "balloon", track: "trot", duration: 96, max: 3, title: "엉덩이 글씨 퀴즈",
+  help: "<b>엉덩이</b>로 글씨를 쓰고 손 들어 맞혀라!",
+  tips: [["kko-back", "엉덩이로 크게 글씨 쓰기!"], ["hand", "손을 들면 펜 들기!"], ["star", "정답 맞히면 둘 다 득점!"]],
+  start(n, now) { players = n; t0 = now; limit = n === 1 ? 60 : 98; scores = Array(n).fill(0); soloIdx = shapesDone = 0; fallback = false; msg = null; startRound(0, now); },
+  draw(g, W, H, slots, now, dt) {
+    const U = Math.min(W, H), el = (now - t0) / 1000, pEl = (now - pT) / 1000, B = boardRect(W, H);
+    if (el >= limit && phase !== "finale") { phase = "finale"; pT = now; sfx("star"); }
+    if (phase === "finale") {
+      if (pEl >= 1.1) return finishResult();
+      kkoProud(g, W / 2, H * .48, 0, U * .38);
+      label(g, players === 1 ? `엉덩이 서예왕! ${shapesDone}개 완성!` : "엉덩이 퀴즈 종료!", W / 2, H * .22, U * .07, "#ffe83d");
+      scoreboard(players < 3 ? scores.map(s => s + "점") : [], "0초", true); return;
+    }
+
+    if (phase === "solo" || phase === "draw") {
+      if (trackHip(slots[players === 1 ? 0 : writer], dt) && !penUp) {
+        if (!strokes.length || !prevCur) strokes.push({ col: CRAYONS[strokes.length % CRAYONS.length], pts: [{ ...cursor }] });
+        const st = strokes.at(-1), last = st.pts.at(-1), d = Math.hypot(cursor.x - last.x, cursor.y - last.y);
+        if (d > .03) { st.pts.push({ ...cursor }); drawLen += d; }
+        prevCur = { ...cursor };
+        if (phase === "solo" && cpIdx < cps.length) {
+          const d0 = Math.hypot(cursor.x - cps[cpIdx][0], cursor.y - cps[cpIdx][1]);
+          const d1 = cpIdx + 1 < cps.length ? Math.hypot(cursor.x - cps[cpIdx + 1][0], cursor.y - cps[cpIdx + 1][1]) : 9;
+          if (d0 < .25 || d1 < .21) {
+            const hit = d1 < .21 && d1 < d0 ? cpIdx + 1 : cpIdx;
+            accSum += clamp(1 - Math.min(d0, d1) / .28, 0, 1); accCnt++; cpIdx = hit + 1; scores[0] += 4; sfx("pop", { up: cpIdx });
+            const sc = bScale(B);
+            fx.hit({ x: B.x + cps[hit][0] * sc.x, y: B.y + cps[hit][1] * sc.y, W, H, r: U * .045, color: "gold", now });
+            if (cpIdx >= cps.length) {
+              const bonus = Math.round((18 + 18 * (accSum / Math.max(1, accCnt))) * (shapesDone >= 3 ? 1.3 : 1));
+              scores[0] += bonus; shapesDone++; sfx("star");
+              fx.hit({ x: B.x, y: B.y, W, H, r: U * .08, color: "gold", big: true, now });
+              fx.score({ x: B.x, y: B.y, W, H, R: U * .07, d: bonus, text: "+" + bonus, player: 0, color: "gold", now });
+              msg = { t: `${word.t} 완성! +${bonus}점`, c: "#ffe83d", until: now + 950 }; phase = "solo_next"; pT = now;
+            }
+          }
+        }
+      } else prevCur = null;
+      if (phase === "draw" && pEl >= 15) { phase = "guess"; pT = now; beep([659, 880], .09); }
+    } else if (phase === "solo_next" && pEl >= .85) startRound(round + 1, now);
+    else if (phase === "reveal" && pEl >= 3) { phase = "draw"; pT = now; beep(880, .12); }
+    else if (phase === "guess") {
+      for (let i = 0; i < players; i++) if (i !== writer) { const k = handPick(slots[i]); if (k >= 0) picks[i] = k; }
+      if (pEl >= 4.5) {
+        phase = "result"; pT = now;
+        const mult = round === 3 ? 1.5 : 1;
+        if (drawLen < .45) { msg = { t: "빈 종이잖아! 엉덩이를 흔들어요!", c: "#ff7878", until: now + 1700 }; sfx("drop"); }
+        else {
+          let right = 0;
+          for (let i = 0; i < players; i++) if (i !== writer && picks[i] === ansIdx) {
+            right++; const d = Math.round(20 * mult); scores[i] += d;
+            fx.score({ x: (i + .5) * W / players, y: H * .58, W, H, R: U * .065, d, text: "+" + d, player: i, color: "gold", now });
+          }
+          if (right > 0) {
+            const wd = Math.round(15 * right * mult); scores[writer] += wd; sfx("star");
+            fx.hit({ x: B.x, y: B.y, W, H, r: U * .08, color: "gold", big: true, now });
+            fx.score({ x: (writer + .5) * W / players, y: H * .58, W, H, R: U * .07, d: wd, text: "+" + wd, player: writer, color: "cyan", now });
+            msg = { t: `정답 '${word.t}'! 찰떡궁합!`, c: "#ffe83d", until: now + 1700 };
+          } else { msg = { t: `정답은 '${word.t}'! 엉덩이 암호문~`, c: "#ff9ef2", until: now + 1700 }; sfx("bounce"); }
+        }
+      }
+    } else if (phase === "result" && pEl >= 1.8) { if (round + 1 >= 4) { phase = "finale"; pT = now; sfx("star"); } else startRound(round + 1, now); }
+
+    if (players > 1) {
+      for (let i = 0; i < players; i++) {
+        const lx = i * W / players, lw = W / players, cx = lx + lw / 2, isW = i === writer;
+        g.save(); g.strokeStyle = isW ? "#ffe83d" : "#ffffff44"; g.lineWidth = isW ? 5 : 2; g.strokeRect(lx + 3, H * .13, lw - 6, H * .84);
+        if (players === 3) label(g, `${SIDES[3][i]} ${scores[i]}점`, cx, H * .865, Math.min(U * .04, lw * .095), isW ? "#ffe83d" : "#fff");
+        if (phase === "draw") label(g, isW ? "엉덩이 출제자!" : "맞혀봐요!", cx, H * .79, Math.min(U * .04, lw * .095), isW ? "#ffe83d" : "#cde8ff");
+        g.restore();
+      }
+    }
+
+    const headY = B.y - B.h / 2 - U * .04;
+    if (phase === "reveal") {
+      g.save(); g.fillStyle = "rgba(12,20,56,.88)"; g.strokeStyle = "#ffe83d"; g.lineWidth = 6;
+      g.beginPath(); g.roundRect(B.x - B.w * .45, B.y - B.h * .42, B.w * .9, B.h * .84, U * .04); g.fill(); g.stroke(); g.restore();
+      label(g, `${SIDES[players][writer]}만 보기! 나머지는 눈 감아요`, W / 2, B.y - B.h * .24, Math.min(U * .044, B.w * .062), "#ff9ef2");
+      label(g, word.t, W / 2, B.y + B.h * .05, U * .16, "#ffe83d");
+      label(g, `${Math.max(1, Math.ceil(3 - pEl))}초 뒤 시작!`, W / 2, B.y + B.h * .32, U * .042, "#fff");
+    } else {
+      drawBoard(g, B, U, now);
+      if (phase === "solo") label(g, `따라 쓰기: '${word.t}' (${cpIdx}/${cps.length})`, W / 2, headY, U * .044, "#ffe83d");
+      else if (phase === "draw") label(g, `${SIDES[players][writer]} 엉덩이 쓰기! ${Math.max(1, Math.ceil(15 - pEl))}초`, W / 2, headY, U * .044, "#ffe83d");
+      else if (phase === "guess" || phase === "result") {
+        label(g, phase === "guess" ? `무슨 글씨? 손 들어 선택! ${Math.max(1, Math.ceil(4.5 - pEl))}` : "정답 공개!", W / 2, headY, U * .044, "#4ceeff");
+        const pw = Math.min(W * .3, U * .44), ph = U * .2, py = B.y + B.h / 2 + ph * .64, cap = ["왼손", "양손", "오른손"];
+        for (let k = 0; k < 3; k++) {
+          const px = W / 2 + (k - 1) * pw * 1.07, isAns = phase === "result" && k === ansIdx;
+          g.save(); g.fillStyle = isAns ? "rgba(255,215,50,.92)" : "rgba(14,26,68,.84)";
+          g.strokeStyle = isAns ? "#fff" : ["#7dff6b", "#ffe83d", "#4ceeff"][k]; g.lineWidth = isAns ? 7 : 4;
+          g.beginPath(); g.roundRect(px - pw / 2, py - ph / 2, pw, ph, U * .03); g.fill(); g.stroke();
+          drawHandIcon(g, k, px - pw * .32, py - ph * .08, ph * .35);
+          label(g, choices[k], px + pw * .15, py - ph * .09, ph * .4, isAns ? "#101842" : "#fff");
+          label(g, cap[k], px - pw * .32, py + ph * .33, Math.min(U * .04, pw * .115), isAns ? "#101842" : "#cde8ff");
+          const who = picks.map((pk, i) => i !== writer && pk === k ? SIDES[players][i] : "").filter(Boolean);
+          if (who.length) label(g, who.join("·"), px + pw * .17, py + ph * .33, Math.min(U * .04, pw * .105), isAns ? "#101842" : "#ffe83d");
+          g.restore();
+        }
+      }
+      if ((phase === "solo" || phase === "draw") && penUp) label(g, "손 올림 → 펜 들기 ✋", W / 2, B.y + B.h / 2 + U * .042, U * .042, "#7dff6b");
+      if ((phase === "solo" || phase === "draw") && fallback) label(g, "엉덩이 안 보임 → 어깨로 쓰기!", W / 2, B.y + B.h / 2 + U * .09, U * .04, "#ffcf70");
+    }
+    if (msg && now < msg.until) label(g, msg.t, W / 2, B.y, U * .055, msg.c);
+
+    const rem = Math.max(0, Math.ceil(limit - el));
+    scoreboard(players < 3 ? scores.map(s => s + "점") : [], rem + "초", rem <= 10);
+    if (/[?&]debug/.test(location.search)) window.game = { phase, round, writer, word, choices, ansIdx, picks, scores, cpIdx, cps, cursor, anchor, penUp, drawLen, shapesDone, el, players, stats: { scores, shapesDone, round, drawLen: +drawLen.toFixed(2) } };
+  }
+});
+</script></body></html>

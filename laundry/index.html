@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>빨래 공장 대소동</title>
+  </head>
+  <body>
+    <script type="module">
+      import { run, sfx, label, reduced, versus } from "../motionkit.js";
+      import { picture, scoreboard, fx } from "../motionart.js";
+      const TIME = 60,
+        kko = picture("kko-point"),
+        clamp = (x, a, b) => Math.max(a, Math.min(b, x)),
+        near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      let players, t0, side;
+      function fresh(s, now) {
+        s.item = {
+          kind: s.done % 4,
+          color: s.done % 2,
+          dirty: 1,
+          held: -1,
+          born: now,
+          stink: s.done >= 3 && s.done % 4 === 3,
+        };
+        s.prev = null;
+        s.other = null;
+      }
+      function bubble(g, x, y, w, h) {
+        g.fillStyle = "#273047e8";
+        g.beginPath();
+        g.roundRect(x - w / 2, y - h / 2, w, h, h * 0.3);
+        g.fill();
+      }
+      function garment(g, q, r, now) {
+        g.save();
+        g.translate(q.x, q.y);
+        g.rotate(reduced.matches ? 0 : clamp((q.vx || 0) * 0.002, -0.35, 0.35));
+        g.scale(1, 1 + clamp(Math.abs(q.vy || 0) * 0.001, 0, 0.2));
+        g.lineJoin = "round";
+        g.lineWidth = r * 0.08;
+        g.strokeStyle = "#443348";
+        g.fillStyle = q.color ? "#8cc3ff" : "#ff9da9";
+        g.beginPath();
+        if (q.kind === 0) {
+          g.moveTo(-r, -r * 0.65);
+          g.lineTo(r, -r * 0.65);
+          g.lineTo(r * 0.87, r * 0.78);
+          g.lineTo(r * 0.18, r * 0.78);
+          g.lineTo(0, r * 0.23);
+          g.lineTo(-r * 0.18, r * 0.78);
+          g.lineTo(-r * 0.87, r * 0.78);
+        } else if (q.kind === 1) {
+          g.moveTo(-r * 0.42, -r);
+          g.lineTo(r * 0.4, -r);
+          g.lineTo(r * 0.4, r * 0.18);
+          g.quadraticCurveTo(r * 0.5, r * 0.8, -r * 0.35, r * 0.8);
+          g.lineTo(-r * 0.8, r * 0.7);
+          g.lineTo(-r * 0.8, r * 0.2);
+          g.lineTo(-r * 0.42, r * 0.1);
+        } else {
+          g.moveTo(-r * 0.45, -r * 0.72);
+          g.lineTo(-r, -r * 0.38);
+          g.lineTo(-r * 0.73, 0.05 * r);
+          g.lineTo(-r * 0.52, -r * 0.05);
+          g.lineTo(-r * 0.52, r * 0.78);
+          g.lineTo(r * 0.52, r * 0.78);
+          g.lineTo(r * 0.52, -r * 0.05);
+          g.lineTo(r * 0.73, r * 0.05);
+          g.lineTo(r, -r * 0.38);
+          g.lineTo(r * 0.45, -r * 0.72);
+        }
+        g.closePath();
+        g.fill();
+        g.stroke();
+        if (q.kind === 0) {
+          g.fillStyle = "#fff5df";
+          for (let j = 0; j < 8; j++) {
+            g.beginPath();
+            g.arc(
+              ((j % 4) - 1.5) * r * 0.38,
+              (Math.floor(j / 4) - 0.15) * r * 0.52,
+              r * 0.1,
+              0,
+              7,
+            );
+            g.fill();
+          }
+          label(g, "♥", r * 0.43, r * 0.38, r * 0.34, "#ef5783");
+        }
+        if (q.kind === 1) {
+          g.strokeStyle = "#82c568";
+          g.lineWidth = r * 0.09;
+          for (let j = 0; j < 2; j++) {
+            g.beginPath();
+            g.moveTo((j - 0.5) * r * 0.35, -r);
+            g.bezierCurveTo(
+              -r * 0.4,
+              -r * 1.4,
+              r * 0.2,
+              -r * 1.5,
+              0,
+              -r * 1.85,
+            );
+            g.stroke();
+          }
+          for (let j = 0; j < 2; j++) {
+            const a = now / 400 + j * Math.PI;
+            g.fillStyle = "#30303a";
+            g.beginPath();
+            g.arc(
+              Math.cos(a) * r * 0.8,
+              -r * 1.25 + Math.sin(a) * r * 0.35,
+              r * 0.08,
+              0,
+              7,
+            );
+            g.fill();
+          }
+        }
+        if (q.kind === 2) {
+          g.fillStyle = "#df5141";
+          g.beginPath();
+          g.ellipse(0, r * 0.22, r * 0.38, r * 0.28, -0.3, 0, 7);
+          g.fill();
+          g.fillStyle = "#fff";
+          for (const x of [-0.16, 0.16]) {
+            g.beginPath();
+            g.arc(x * r, r * 0.14, r * 0.08, 0, 7);
+            g.fill();
+          }
+          g.strokeStyle = "#49303a";
+          g.beginPath();
+          g.arc(0, r * 0.25, r * 0.14, 0, Math.PI);
+          g.stroke();
+        }
+        if (q.kind === 3) {
+          for (let j = 0; j < 5; j++) {
+            const x = ((j % 3) - 1) * r * 0.31,
+              y = (Math.floor(j / 3) - 0.1) * r * 0.45;
+            g.fillStyle = "#ffe866";
+            g.beginPath();
+            g.arc(x, y, r * 0.13, 0, 7);
+            g.fill();
+            g.fillStyle = "#333";
+            g.beginPath();
+            g.arc(x, y, r * 0.035, 0, 7);
+            g.fill();
+          }
+        }
+        g.fillStyle = "#fff";
+        g.beginPath();
+        g.arc(r * 0.62, -r * 0.52, r * 0.25, 0, 7);
+        g.fill();
+        label(
+          g,
+          q.color ? "▲" : "●",
+          r * 0.62,
+          -r * 0.52,
+          r * 0.3,
+          q.color ? "#3472de" : "#e94955",
+        );
+        g.restore();
+      }
+      function basket(g, x, y, r, color, count, active, now) {
+        g.save();
+        g.translate(
+          x,
+          y + (active && !reduced.matches ? Math.sin(now / 140) * r * 0.12 : 0),
+        );
+        g.fillStyle = color ? "#4a91f1" : "#ee6672";
+        g.strokeStyle = "#fff";
+        g.lineWidth = r * 0.07;
+        g.beginPath();
+        g.moveTo(-r, -r * 0.45);
+        g.lineTo(r, -r * 0.45);
+        g.lineTo(r * 0.75, r * 0.65);
+        g.lineTo(-r * 0.75, r * 0.65);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        for (let j = 0; j < Math.min(count, 5); j++) {
+          g.fillStyle = j % 2 ? "#fff4b4" : "#fff";
+          g.fillRect(
+            -r * 0.55 + j * r * 0.19,
+            r * 0.25 - j * r * 0.06,
+            r * 0.4,
+            r * 0.13,
+          );
+        }
+        label(g, color ? "▲" : "●", 0, 0, r * 0.55);
+        if (active) label(g, "↓", 0, -r * 1.05, r * 0.65, "#ffe783");
+        g.restore();
+      }
+      function particles(s, q, r, now, clean) {
+        if (reduced.matches || s.bits.length > 32) return;
+        for (let j = 0; j < 2; j++)
+          s.bits.push({
+            x: q.x,
+            y: q.y,
+            vx: (Math.random() - 0.5) * r * 3,
+            vy: -Math.random() * r * 2,
+            t: now,
+            clean,
+          });
+      }
+      function drawBits(g, s, now, dt, r) {
+        s.bits = s.bits.filter((b) => now - b.t < 700);
+        for (const b of s.bits) {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.vy += r * 2 * dt;
+          g.globalAlpha = 1 - (now - b.t) / 700;
+          g.fillStyle = b.clean ? "#c9faff" : "#aa845f";
+          g.beginPath();
+          g.arc(b.x, b.y, r * (b.clean ? 0.09 : 0.14), 0, 7);
+          g.fill();
+        }
+        g.globalAlpha = 1;
+      }
+      run({
+        scene: "fruit",
+        track: "trot",
+        duration: TIME,
+        max: 2,
+        title: "빨래 공장 대소동",
+        help: "빨래를 잡아 흔들고 같은 표시의 바구니에 쏙!",
+        tips: [
+          ["hand", "빨래에 손을 대고 잡아요"],
+          ["star", "힘껏 흔들어 때를 털어요"],
+          ["kko-point", "같은 표시 바구니에 넣어요"],
+        ],
+        start(n, now) {
+          players = n;
+          t0 = now;
+          side = Array.from({ length: n }, () => ({
+            score: 0,
+            done: 0,
+            combo: 0,
+            delay: 0,
+            bits: [],
+            pile: [0, 0],
+          }));
+          side.forEach((s) => fresh(s, now));
+        },
+        draw(g, W, H, slots, now, dt) {
+          const U = Math.min(W, H),
+            el = (now - t0) / 1000;
+          if (el >= TIME) {
+            const scores = side.map((s) => s.score),
+              best = Math.max(...scores);
+            return {
+              ...versus(scores),
+              stars: best >= 100 ? 3 : best > 0 ? 2 : 1,
+            };
+          }
+          side.forEach((s, i) => {
+            const p = slots[i],
+              lane = W / players,
+              cx = lane * (i + 0.5),
+              r = Math.min(U * 0.105, lane * 0.16);
+            let sh = H * 0.42,
+              u = U * 0.14,
+              hands = [];
+            if (p && [11, 12, 23, 24].every((k) => p[k].v > 0.4)) {
+              sh = (p[11].y + p[12].y) / 2;
+              u = Math.max(
+                Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y),
+                ((p[23].y + p[24].y) / 2 - sh) * 0.65,
+                1,
+              );
+              hands = [p[15], p[16]];
+            }
+            const bx = [
+                cx - Math.min(lane * 0.29, u * 1.35),
+                cx + Math.min(lane * 0.29, u * 1.35),
+              ],
+              by = clamp(sh + u * 1.45, H * 0.52, H * 0.82),
+              lineY = clamp(sh + u * 0.35, H * 0.28, H * 0.57),
+              wind = el > 25 && Math.floor(el / 7) % 2 === 0;
+            let q = s.item,
+              offset =
+                wind && !reduced.matches ? Math.sin(now / 850) * u * 0.18 : 0,
+              slide = clamp(
+                (now - q.born) / Math.max(320, 800 - s.done * 25),
+                0,
+                1,
+              );
+            q.x = cx + offset + (1 - slide) * lane * 0.36;
+            q.y = lineY;
+            if (s.rebound) {
+              const t = clamp((now - s.rebound.t) / 550, 0, 1);
+              q.x = s.rebound.x + (q.x - s.rebound.x) * t;
+              q.y =
+                s.rebound.y +
+                (lineY - s.rebound.y) * t -
+                Math.sin(t * Math.PI) * u * 0.45;
+              if (t >= 1) s.rebound = null;
+            }
+            if (s.flight) {
+              const t = clamp((now - s.flight.t) / 600, 0, 1),
+                f = s.flight;
+              q.x = f.x + (bx[f.target] - f.x) * t;
+              q.y = f.y + (by - f.y) * t - Math.sin(t * Math.PI) * u * 0.65;
+              if (t >= 1) {
+                s.pile[f.target]++;
+                s.flight = null;
+                fresh(s, now);
+                q = s.item;
+                q.x = cx + lane * 0.36;
+                q.y = lineY;
+                s.delay = now + 300;
+              }
+            } else if (hands.length) {
+              if (q.held < 0 && now > s.delay) {
+                const k = hands.findIndex(
+                  (h) => h.v > 0.4 && near(h, q) < u * 0.55,
+                );
+                if (k >= 0) {
+                  q.held = k;
+                  s.prev = null;
+                  sfx("pop");
+                }
+              }
+              if (q.held >= 0) {
+                const h = hands[q.held];
+                if (h.v > 0.4) {
+                  q.x = h.x;
+                  q.y = h.y;
+                  if (s.prev) {
+                    const d = near(h, s.prev) / u;
+                    q.vx = (h.x - s.prev.x) / Math.max(dt, 0.01);
+                    q.vy = (h.y - s.prev.y) / Math.max(dt, 0.01);
+                    if (d > 0.025 && d < 0.8) {
+                      let move = d;
+                      if (q.stink) {
+                        const other = hands[1 - q.held];
+                        move =
+                          other.v > 0.4 && s.other
+                            ? Math.min(d, near(other, s.other) / u) * 1.4
+                            : 0;
+                      }
+                      const before = q.dirty;
+                      q.dirty = Math.max(0, q.dirty - move / (q.stink ? 6 : 4));
+                      particles(s, q, r, now, q.dirty < 0.4);
+                      if (before > 0 && !q.dirty) {
+                        s.spark = now;
+                        sfx("star");
+                      }
+                    }
+                  }
+                  s.prev = { x: h.x, y: h.y };
+                  s.other = { x: hands[1 - q.held].x, y: hands[1 - q.held].y };
+                  const k = bx.findIndex(
+                    (x) => Math.hypot(h.x - x, h.y - by) < u * 0.48,
+                  );
+                  if (k >= 0 && now > s.delay) {
+                    if (q.dirty <= 0 && k === q.color) {
+                      const d =
+                        (10 + (now - q.born < 7000 ? 5 : 0)) *
+                        (s.combo >= 4 ? 2 : 1) *
+                        (el >= 50 ? 2 : 1);
+                      s.score += d;
+                      s.done++;
+                      s.combo++;
+                      s.flight = { x: h.x, y: h.y, target: k, t: now };
+                      s.cheer = now;
+                      fx.hit({
+                        x: h.x,
+                        y: h.y,
+                        W,
+                        H,
+                        r,
+                        color: "gold",
+                        big: true,
+                        now,
+                      });
+                      fx.score({
+                        x: h.x,
+                        y: h.y,
+                        W,
+                        H,
+                        R: r,
+                        d,
+                        text: "+" + d,
+                        player: i,
+                        color: "gold",
+                        now,
+                      });
+                      sfx("star");
+                    } else {
+                      s.combo = 0;
+                      s.msg = now;
+                      s.delay = now + 1200;
+                      s.rebound = { x: h.x, y: h.y, t: now };
+                      q.held = -1;
+                      s.prev = null;
+                      sfx("bounce");
+                    }
+                  }
+                  s.seen = now;
+                } else if (now - (s.seen || now) > 500) {
+                  q.held = -1;
+                  s.prev = null;
+                }
+              }
+            }
+            g.strokeStyle = "#fff9";
+            g.lineWidth = 4;
+            g.beginPath();
+            g.moveTo(cx - lane * 0.42, lineY - r);
+            g.lineTo(cx + lane * 0.42, lineY - r);
+            g.stroke();
+            g.fillStyle = "#dca862";
+            for (const x of [q.x - r * 0.35, q.x + r * 0.35])
+              g.fillRect(x - 3, lineY - r - 7, 6, 15);
+            if (wind && !reduced.matches) {
+              g.strokeStyle = "#b5efc2aa";
+              g.lineWidth = 3;
+              for (let j = 0; j < 3; j++) {
+                g.beginPath();
+                g.moveTo(
+                  cx -
+                    lane * 0.35 +
+                    ((now / 4 + j * 80) % Math.max(1, lane * 0.7)),
+                  lineY - r * 1.7 - j * 10,
+                );
+                g.lineTo(
+                  cx -
+                    lane * 0.27 +
+                    ((now / 4 + j * 80) % Math.max(1, lane * 0.7)),
+                  lineY - r * 1.7 - j * 10,
+                );
+                g.stroke();
+              }
+            }
+            basket(
+              g,
+              bx[0],
+              by,
+              r * 0.8,
+              0,
+              s.pile[0],
+              !q.dirty && q.color === 0,
+              now,
+            );
+            basket(
+              g,
+              bx[1],
+              by,
+              r * 0.8,
+              1,
+              s.pile[1],
+              !q.dirty && q.color === 1,
+              now,
+            );
+            drawBits(g, s, now, dt, r);
+            garment(g, q, r, now);
+            g.fillStyle = "#263044cc";
+            g.fillRect(q.x - r, q.y - r * 1.3, r * 2, r * 0.15);
+            g.fillStyle = q.dirty ? "#b68b4a" : "#80f7b2";
+            g.fillRect(q.x - r, q.y - r * 1.3, r * 2 * q.dirty, r * 0.15);
+            const text =
+              now - s.msg < 900
+                ? "으악!"
+                : el >= 50
+                  ? "마감 임박!"
+                  : wind
+                    ? "바람이다!"
+                    : now - s.spark < 900
+                      ? "반짝!"
+                      : q.dirty
+                        ? q.stink
+                          ? "양손으로 흔들어!"
+                          : "흔들어!"
+                        : "같은 표시로 쏙!";
+            bubble(g, cx, H * 0.8, Math.min(lane * 0.8, U * 0.46), U * 0.075);
+            label(
+              g,
+              text,
+              cx,
+              H * 0.8,
+              Math.min(U * 0.047, lane * 0.065),
+              "#fff3a7",
+            );
+            if (players === 1) {
+              const x = W * 0.88,
+                y = H * 0.53;
+              kko(g, x, y, U * 0.2, U * 0.2);
+              bubble(g, x, H * 0.39, U * 0.28, U * 0.065);
+              label(
+                g,
+                now - s.cheer < 900
+                  ? "잘했어!"
+                  : "주문 " + s.done + "/" + (Math.floor(s.done / 5) * 5 + 5),
+                x,
+                H * 0.39,
+                U * 0.038,
+                "#fff",
+              );
+            }
+          });
+          scoreboard(
+            side.map((s) => s.score + "점"),
+            Math.ceil(TIME - el) + "초",
+            TIME - el < 10,
+            side.map((s) => s.combo),
+          );
+          if (/[?&]debug/.test(location.search)) window.game = { side, el };
+        },
+      });
+    </script>
+  </body>
+</html>

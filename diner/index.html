@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>몬스터 식당</title>
+  </head>
+  <body>
+    <script type="module">
+      import { run, sfx, label, reduced, versus } from "../motionkit.js";
+      import { scoreboard, fx } from "../motionart.js";
+      const TIME = 60,
+        names = ["볶기", "젓기", "반죽", "후추 팍팍", "밟기"];
+      let players, t0, side;
+      const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      function order(s, now) {
+        s.steps = Array.from(
+          { length: s.done >= 3 ? 4 : 3 },
+          (_, k) => (s.done + k) % 5,
+        );
+        s.step = 0;
+        s.progress = 0;
+        s.born = now;
+        s.prev = null;
+        s.sign = 0;
+        s.turns = 0;
+        s.travel = 0;
+        s.angle = 0;
+        s.lastAngle = null;
+        s.hint = 0;
+        s.patience = Math.max(8, 18 - s.done);
+      }
+      function plate(g, x, y, w, h) {
+        g.fillStyle = "#202637dc";
+        g.beginPath();
+        g.roundRect(x - w / 2, y - h / 2, w, h, h * 0.3);
+        g.fill();
+      }
+      function cookIcon(g, x, y, r, k, active, now) {
+        g.save();
+        g.translate(x, y);
+        g.fillStyle = active ? "#ffe47c" : "#d5e7df";
+        g.strokeStyle = "#403643";
+        g.lineWidth = r * 0.09;
+        g.beginPath();
+        g.arc(0, 0, r, 0, 7);
+        g.fill();
+        g.stroke();
+        g.strokeStyle = "#413847";
+        g.lineWidth = r * 0.11;
+        g.lineCap = "round";
+        g.beginPath();
+        g.arc(0, -r * 0.44, r * 0.13, 0, 7);
+        g.moveTo(0, -r * 0.25);
+        g.lineTo(0, r * 0.35);
+        g.moveTo(0, r * 0.35);
+        g.lineTo(-r * 0.24, r * 0.68);
+        g.moveTo(0, r * 0.35);
+        g.lineTo(r * 0.24, r * 0.68);
+        const a =
+          active && !reduced.matches ? Math.sin(now / 180) * r * 0.22 : 0;
+        if (k === 3) {
+          g.moveTo(0, -r * 0.13);
+          g.lineTo(-r * 0.42 + a, -r * 0.65);
+          g.moveTo(0, -r * 0.13);
+          g.lineTo(r * 0.42 + a, -r * 0.65);
+        } else {
+          g.moveTo(0, -r * 0.1);
+          g.lineTo(-r * 0.48 + a, r * 0.12 + (k === 2 ? a : 0));
+          g.moveTo(0, -r * 0.1);
+          g.lineTo(r * 0.48 + a, r * 0.12 - (k === 2 ? a : 0));
+        }
+        g.stroke();
+        if (k === 1) {
+          g.strokeStyle = "#d15d55";
+          g.beginPath();
+          g.arc(r * 0.5, r * 0.15, r * 0.27, 0, 5.5);
+          g.stroke();
+        }
+        if (k === 4) {
+          g.fillStyle = "#e45b55";
+          g.fillRect(-r * 0.52, r * 0.55, r * 0.3, r * 0.12);
+          g.fillRect(r * 0.22, r * 0.55, r * 0.3, r * 0.12);
+        }
+        g.restore();
+      }
+      // 지금 할 동작을 크게 시범 보이는 요리사. 둘레 고리는 이 동작의 진행 정도
+      function demo(g, x, y, r, k, progress, now) {
+        const t = reduced.matches ? 1 : now / 190,
+          a = Math.sin(t),
+          b = Math.cos(t);
+        const arms = [
+          [-0.3 + a * 0.3, 0.12, 0.3 + a * 0.3, 0.12],
+          [-0.12 + a * 0.24, 0.12 + b * 0.2, 0.2 + a * 0.24, 0.12 + b * 0.2],
+          [-0.32, 0.1 + a * 0.22, 0.32, 0.1 - a * 0.22],
+          [-0.36 + a * 0.16, -0.62, 0.36 + a * 0.16, -0.62],
+          [-0.38, 0.14, 0.38, 0.14],
+        ][k];
+        const lift = k === 4 ? [Math.max(0, a) * 0.26, Math.max(0, -a) * 0.26] : [0, 0];
+        g.save();
+        g.translate(x, y);
+        g.lineCap = g.lineJoin = "round";
+        g.fillStyle = "#202637dc";
+        g.beginPath();
+        g.arc(0, 0, r, 0, 7);
+        g.fill();
+        g.lineWidth = r * 0.1;
+        g.strokeStyle = "#ffffff55";
+        g.stroke();
+        g.strokeStyle = "#7dff9a";
+        g.beginPath();
+        g.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+        g.stroke();
+        const body = new Path2D();
+        body.moveTo(0, -r * 0.18);
+        body.lineTo(0, r * 0.28);
+        for (const s of [0, 1]) {
+          const d = s ? 1 : -1;
+          body.moveTo(0, r * 0.28);
+          body.lineTo(d * r * 0.2, r * (0.5 - lift[s]));
+          body.lineTo(d * r * 0.2, r * (0.74 - lift[s]));
+          body.moveTo(0, -r * 0.12);
+          body.lineTo(arms[s * 2] * r, arms[s * 2 + 1] * r);
+        }
+        g.strokeStyle = "#ffe47c";
+        g.lineWidth = r * 0.13;
+        g.stroke(body);
+        g.fillStyle = "#ffe0bd";
+        g.beginPath();
+        g.arc(0, -r * 0.36, r * 0.16, 0, 7);
+        g.fill();
+        g.fillStyle = "#fff";
+        g.beginPath();
+        g.roundRect(-r * 0.17, -r * 0.66, r * 0.34, r * 0.2, r * 0.08);
+        g.fill();
+        g.fillStyle = "#ff7b5c";
+        for (const s of [0, 1]) {
+          g.beginPath();
+          g.arc(arms[s * 2] * r, arms[s * 2 + 1] * r, r * 0.1, 0, 7);
+          g.fill();
+        }
+        g.restore();
+      }
+      function monster(g, x, y, r, s, now) {
+        const k = s.done % 4,
+          impatient = now - s.born > s.patience * 700,
+          happy = now < (s.happyUntil || 0),
+          eating = now < (s.eatUntil || 0),
+          spicy = k === 3 && impatient;
+        g.save();
+        g.translate(x, y);
+        if (happy && !reduced.matches) g.rotate(Math.sin(now / 75) * 0.18);
+        g.lineWidth = r * 0.075;
+        g.strokeStyle = "#3e344b";
+        g.lineJoin = "round";
+        g.fillStyle = impatient
+          ? "#f27c73"
+          : ["#90dca2", "#c19bea", "#e9bd89", "#83d9d3"][k];
+        g.beginPath();
+        if (k === 1) {
+          g.moveTo(-r * 0.72, r * 0.5);
+          g.quadraticCurveTo(-r * 0.65, -r * 0.05, -r * 0.28, -r * 0.28);
+          g.lineTo(-r * 0.22, -r * 0.95);
+          g.quadraticCurveTo(0, -r * 1.3, r * 0.3, -r * 0.95);
+          g.lineTo(r * 0.34, -r * 0.3);
+          g.quadraticCurveTo(r * 0.8, 0, r * 0.75, r * 0.5);
+        } else if (k === 2) {
+          g.moveTo(-r, r * 0.5);
+          for (let j = 0; j < 8; j++) {
+            let a = Math.PI + (j * Math.PI) / 7;
+            g.lineTo(
+              Math.cos(a) * r * (j % 2 ? 1.12 : 0.85),
+              Math.sin(a) * r * 0.8,
+            );
+          }
+          g.lineTo(r, r * 0.5);
+        } else {
+          g.ellipse(0, 0, r, r * 0.8, 0, 0, 7);
+        }
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.fillStyle = "#fff6d4";
+        g.beginPath();
+        g.moveTo(-r * 0.46, r * 0.18);
+        g.lineTo(r * 0.46, r * 0.18);
+        g.lineTo(r * 0.34, r * 0.65);
+        g.lineTo(-r * 0.34, r * 0.65);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.strokeStyle = "#3e344b";
+        g.beginPath();
+        g.moveTo(-r * 0.7, r * 0.2);
+        g.lineTo(-r * 1.05, -r * 0.08);
+        g.moveTo(r * 0.7, r * 0.2);
+        g.lineTo(r * 1.05, -r * 0.08);
+        g.stroke();
+        g.strokeStyle = "#e5eef5";
+        g.lineWidth = r * 0.09;
+        g.beginPath();
+        g.moveTo(-r * 1.05, -r * 0.05);
+        g.lineTo(
+          -r * 1.08,
+          -r * 0.65 +
+            (impatient && !reduced.matches ? Math.sin(now / 90) * r * 0.14 : 0),
+        );
+        g.moveTo(r * 1.05, -r * 0.05);
+        g.lineTo(r * 1.08, -r * 0.65);
+        g.stroke();
+        for (const ex of k === 0 ? [0] : [-0.32, 0.32]) {
+          g.fillStyle = "#fff";
+          g.beginPath();
+          g.ellipse(
+            ex * r,
+            -r * 0.32,
+            r * 0.19,
+            now % 4000 < 120 ? r * 0.025 : r * 0.2,
+            0,
+            0,
+            7,
+          );
+          g.fill();
+          g.fillStyle = "#29253a";
+          g.beginPath();
+          g.arc(ex * r, -r * 0.3, r * 0.07, 0, 7);
+          g.fill();
+        }
+        g.fillStyle = "#632e40";
+        g.beginPath();
+        g.ellipse(
+          0,
+          r * 0.04,
+          r * (eating ? 0.58 : 0.34),
+          r * (eating ? 0.4 : 0.16),
+          0,
+          0,
+          7,
+        );
+        g.fill();
+        g.fillStyle = "#fff";
+        g.fillRect(-r * 0.18, -r * 0.02, r * 0.13, r * 0.1);
+        g.fillRect(r * 0.06, -r * 0.02, r * 0.13, r * 0.1);
+        g.fillStyle = "#80dafa";
+        g.beginPath();
+        g.ellipse(r * 0.23, r * 0.22, r * 0.055, r * 0.14, 0, 0, 7);
+        g.fill();
+        if (happy) {
+          label(g, "♥", 0, -r * 1.25, r * 0.55, "#ff80a5");
+        }
+        if (impatient && !spicy) {
+          label(g, "♨", 0, -r * 1.25, r * 0.5, "#fff");
+        }
+        if (spicy) {
+          g.fillStyle = "#ffb13bdc";
+          g.beginPath();
+          g.moveTo(r * 0.3, r * 0.05);
+          g.lineTo(r * 2, -r * 0.55);
+          g.lineTo(r * 1.8, r * 0.45);
+          g.closePath();
+          g.fill();
+        }
+        g.restore();
+      }
+      function kitchen(g, h, u, kind, energy, now) {
+        const x = h.x,
+          y = h.y + u * 0.24,
+          r = u * 0.65;
+        g.save();
+        g.translate(x, y);
+        g.lineWidth = u * 0.05;
+        g.lineCap = "round";
+        if (kind === 2) {
+          g.strokeStyle = "#a76a35";
+          g.beginPath();
+          g.moveTo(-r, -u * 0.05);
+          g.lineTo(r, u * 0.05);
+          g.stroke();
+          g.lineWidth = u * 0.13;
+          g.beginPath();
+          g.moveTo(-r * 0.65, -u * 0.03);
+          g.lineTo(r * 0.65, u * 0.03);
+          g.stroke();
+        } else if (kind === 3) {
+          for (const a of [-1, 1]) {
+            g.fillStyle = "#835b42";
+            g.fillRect(a * r * 0.65 - u * 0.09, -u * 0.25, u * 0.18, u * 0.45);
+            g.fillStyle = "#f7d788";
+            g.beginPath();
+            g.arc(a * r * 0.65, -u * 0.28, u * 0.11, 0, 7);
+            g.fill();
+          }
+        } else {
+          g.fillStyle = "#333d51";
+          g.strokeStyle = "#ffdc92";
+          g.beginPath();
+          g.ellipse(0, 0, r, u * 0.25, 0, 0, Math.PI);
+          g.closePath();
+          g.fill();
+          g.stroke();
+          g.fillStyle = "#ff9259";
+          g.beginPath();
+          g.ellipse(
+            -r * 0.25,
+            -u * 0.07 -
+              (reduced.matches
+                ? 0
+                : Math.abs(Math.sin(now / 100)) * energy * u),
+            u * 0.13,
+            u * 0.08,
+            -0.5,
+            0,
+            7,
+          );
+          g.fill();
+          g.fillStyle = "#fff";
+          g.beginPath();
+          g.arc(r * 0.22, -u * 0.1, u * 0.09, 0, 7);
+          g.fill();
+          g.fillStyle = "#333";
+          g.beginPath();
+          g.arc(r * 0.22, -u * 0.1, u * 0.035, 0, 7);
+          g.fill();
+          g.fillStyle = "#a8d9ef";
+          g.beginPath();
+          g.ellipse(-r * 0.58, -u * 0.12, u * 0.13, u * 0.07, -0.4, 0, 7);
+          g.fill();
+          g.fillStyle = "#ffd7ac";
+          g.fillRect(r * 0.48, -u * 0.23, u * 0.08, u * 0.16);
+          g.fillRect(r * 0.42, -u * 0.1, u * 0.14, u * 0.07);
+          if (energy > 0.02) {
+            g.fillStyle = "#ff9f45";
+            g.beginPath();
+            g.moveTo(-r * 0.5, u * 0.26);
+            g.lineTo(-r * 0.2, u * (0.35 + energy));
+            g.lineTo(0, u * 0.23);
+            g.lineTo(r * 0.3, u * (0.35 + energy));
+            g.lineTo(r * 0.5, u * 0.26);
+            g.fill();
+          }
+        }
+        g.restore();
+      }
+      function update(s, p, kind, now) {
+        if (!p || ![11, 12, 23, 24, 15, 16].every((k) => p[k].v > 0.4)) {
+          s.prev = null;
+          return null;
+        }
+        const sh = (p[11].y + p[12].y) / 2,
+          u = Math.max(
+            Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y),
+            ((p[23].y + p[24].y) / 2 - sh) * 0.65,
+            1,
+          ),
+          L = p[15],
+          R = p[16],
+          h = { x: (L.x + R.x) / 2, y: (L.y + R.y) / 2 };
+        let energy = 0;
+        if (s.prev) {
+          const a = { x: (L.x - s.prev.l.x) / u, y: (L.y - s.prev.l.y) / u },
+            b = { x: (R.x - s.prev.r.x) / u, y: (R.y - s.prev.r.y) / u };
+          const dx = (a.x + b.x) / 2,
+            dy = (a.y + b.y) / 2,
+            high = L.y < sh && R.y < sh,
+            foot =
+              p[27].v > 0.4 && p[28].v > 0.4
+                ? (p[27].y - s.prev.fl - p[28].y + s.prev.fr) / u
+                : 0;
+          energy = Math.min(0.22, Math.hypot(dx, dy));
+          let val = 0,
+            valid = false;
+          if (
+            kind === 0 &&
+            !high &&
+            a.x * b.x > 0 &&
+            Math.abs(dx) > Math.abs(dy) * 1.25
+          ) {
+            val = dx;
+            valid = true;
+          }
+          if (
+            kind === 2 &&
+            !high &&
+            a.y * b.y < 0 &&
+            Math.abs(a.y) + Math.abs(b.y) > Math.abs(a.x) + Math.abs(b.x)
+          ) {
+            val = (a.y - b.y) / 2;
+            valid = true;
+          }
+          if (
+            kind === 3 &&
+            high &&
+            a.x * b.x > 0 &&
+            Math.abs(dx) > Math.abs(dy)
+          ) {
+            val = dx;
+            valid = true;
+          }
+          if (kind === 4 && p[27].v > 0.4 && p[28].v > 0.4) {
+            val = foot;
+            valid = Math.abs(val) > 0.012;
+          }
+          if (kind === 1 && !high && energy > 0.012) {
+            const angle = Math.atan2(dy, dx);
+            if (s.lastAngle !== null) {
+              let d = angle - s.lastAngle;
+              while (d > Math.PI) d -= Math.PI * 2;
+              while (d < -Math.PI) d += Math.PI * 2;
+              if (Math.abs(d) < 1.4) s.angle += d;
+            }
+            s.lastAngle = angle;
+            s.travel += energy;
+            s.progress = Math.min(
+              0.99,
+              Math.abs(s.angle) / (Math.PI * 4),
+              s.travel / 2.2,
+            );
+            valid = true;
+            if (Math.abs(s.angle) >= Math.PI * 4 && s.travel > 2.2)
+              s.progress = 1;
+          } else if (kind !== 1 && valid && Math.abs(val) > 0.012) {
+            const sign = Math.sign(val);
+            s.travel += Math.abs(val);
+            if (s.sign && sign !== s.sign && s.travel > 0.2) {
+              s.turns++;
+              s.travel = 0;
+            }
+            s.sign = sign;
+            s.progress = Math.min(0.99, s.turns / 3);
+            if (s.turns >= 3) s.progress = 1;
+          }
+          if (!valid && energy > 0.04) s.hint = now;
+        }
+        s.prev = {
+          l: { x: L.x, y: L.y },
+          r: { x: R.x, y: R.y },
+          fl: p[27].y,
+          fr: p[28].y,
+        };
+        return { h, u, sh, energy };
+      }
+      run({
+        scene: "fruit",
+        track: "trot",
+        duration: TIME,
+        max: 2,
+        feet: true,
+        title: "몬스터 식당",
+        help: "주문 동작을 크게 따라 해서 요리를 완성해요!",
+        tips: [
+          ["hand", "그림처럼 크게 움직여요"],
+          ["star", "동작을 차례대로 완성!"],
+          ["kko-point", "빨리 대접하면 보너스!"],
+        ],
+        start(n, now) {
+          players = n;
+          t0 = now;
+          side = Array.from({ length: n }, () => ({ score: 0, done: 0 }));
+          side.forEach((s) => order(s, now));
+        },
+        draw(g, W, H, slots, now, dt) {
+          const U = Math.min(W, H),
+            el = (now - t0) / 1000;
+          if (el >= TIME) {
+            const scores = side.map((s) => s.score),
+              best = Math.max(...scores);
+            return {
+              ...versus(scores),
+              stars: best >= 120 ? 3 : best > 0 ? 2 : 1,
+            };
+          }
+          side.forEach((s, i) => {
+            const lane = W / players,
+              cx = lane * (i + 0.5),
+              mx = players === 1 ? W * 0.16 : i === 0 ? lane * 0.2 : lane * 1.8,
+              my = H * 0.43,
+              r = Math.min(U * 0.13, lane * 0.18);
+            if (s.delivery && now - s.delivery.t > 650 && !s.delivery.chomp) {
+              s.delivery.chomp = true;
+              sfx("bite");
+            }
+            if (s.delivery && now - s.delivery.t > 950) {
+              s.delivery = null;
+              s.done++;
+              s.happyUntil = now + 900;
+              s.enter = now;
+              order(s, now);
+            }
+            const kind = s.steps[s.step];   // 새 주문을 받은 뒤에 읽는다
+            const motion = s.delivery ? null : update(s, slots[i], kind, now);
+            if (s.progress >= 1) {
+              s.step++;
+              s.progress = 0;
+              s.turns = 0;
+              s.travel = 0;
+              s.sign = 0;
+              s.angle = 0;
+              s.lastAngle = null;
+              s.prev = null;
+              sfx("pop");
+              if (s.step >= s.steps.length) {
+                const d = 10 + (now - s.born < 12000 ? 5 : 0);
+                s.score += d;
+                s.delivery = {
+                  t: now,
+                  from: motion?.h || { x: cx, y: H * 0.65 },
+                  d,
+                };
+                s.eatUntil = now + 950;
+                sfx("star");
+                fx.score({
+                  x: mx,
+                  y: my,
+                  W,
+                  H,
+                  R: r,
+                  d,
+                  text: "+" + d,
+                  player: i,
+                  color: "gold",
+                  now,
+                });
+              }
+            }
+            monster(
+              g,
+              mx +
+                (s.enter && now - s.enter < 400
+                  ? (i === 0 ? -1 : 1) * r * (1 - (now - s.enter) / 400)
+                  : 0) +
+                (s.happyUntil && now < s.happyUntil && !reduced.matches
+                  ? Math.sin(now / 90) * r * 0.12
+                  : 0),
+              my,
+              r,
+              s,
+              now,
+            );
+            g.fillStyle = "#6e493c";
+            g.fillRect(mx - r * 1.25, my + r * 0.58, r * 2.5, r * 0.14);
+            if (s.delivery) {
+              const t = clamp((now - s.delivery.t) / 950, 0, 1),
+                x = s.delivery.from.x + (mx - s.delivery.from.x) * t,
+                y =
+                  s.delivery.from.y +
+                  (my - s.delivery.from.y) * t -
+                  Math.sin(t * Math.PI) * U * 0.18;
+              g.fillStyle = "#fff0b2";
+              g.strokeStyle = "#bf7240";
+              g.lineWidth = 4;
+              g.beginPath();
+              g.ellipse(x, y, U * 0.055, U * 0.025, 0, 0, 7);
+              g.fill();
+              g.stroke();
+            }
+            if (motion)
+              kitchen(
+                g,
+                kind === 3
+                  ? motion.h
+                  : { x: motion.h.x, y: Math.max(motion.h.y, motion.sh + motion.u * 0.6) },   // 냄비가 얼굴을 가리지 않게
+                motion.u,
+                kind,
+                motion.energy,
+                now,
+              );
+            const iy = H * 0.16,
+              ir = Math.min(U * 0.032, lane * 0.045),
+              gap = ir * 2.45;
+            plate(
+              g,
+              cx,
+              H * 0.16,
+              Math.min(lane * 0.9, ir * (s.steps.length * 2.5 + 3)),
+              U * 0.075,
+            );
+            s.steps.forEach((k, j) => {
+              const x = cx + (j - (s.steps.length - 1) / 2) * gap;
+              cookIcon(
+                g,
+                x,
+                iy,
+                ir * (j === s.step ? 1.18 : 1),
+                k,
+                j === s.step,
+                now,
+              );
+              if (j < s.step)
+                label(
+                  g,
+                  "✓",
+                  x + ir * 0.7,
+                  iy - ir * 0.65,
+                  ir * 0.8,
+                  "#72ff9d",
+                );
+            });
+            const text = s.delivery
+              ? "맛있다!"
+              : names[s.steps[s.step]] + (now - s.hint < 800 ? "! 더 크게!" : "!");
+            if (!s.delivery)
+              demo(g, players === 1 ? W * 0.83 : lane * (i ? 1.17 : 0.83), H * 0.42, Math.min(U * 0.15, lane * 0.13), kind, s.progress, now);
+            plate(g, cx, H * 0.81, Math.min(lane * 0.9, U * 0.62), U * 0.11);
+            label(
+              g,
+              text,
+              cx,
+              H * 0.81,
+              Math.min(U * 0.075, lane * 0.085),
+              "#fff3ad",
+            );
+          });
+          scoreboard(
+            side.map((s) => s.score + "점"),
+            Math.ceil(TIME - el) + "초",
+            TIME - el < 10,
+          );
+          if (/[?&]debug/.test(location.search)) window.game = { side, el };
+        },
+      });
+    </script>
+  </body>
+</html>
