@@ -29,20 +29,24 @@ function body(p, U, H) {
 const range = (W, H) => { if (n > 1) return [W * .1, W * .9]; const w = Math.min(W * .84, Math.max(W, H * 16 / 9) * .5); return [(W - w) / 2, (W + w) / 2]; };   // 혼자면 가운데만 쓴다
 function put(big, W, H, now) {
   const [lo, hi] = range(W, H), r = Math.min(W, H) * (big ? .15 : .088); side = 1 - side;
-  balls.push({ x: n > 1 ? W * (side ? .7 : .3) + rnd(-.06, .06) * W : rnd(lo * .6 + hi * .4, lo * .4 + hi * .6), y: -r, vx: 0, vy: H * FALL, r, big, look: count++ % 3, a: rnd(0, 6), spin: rnd(-1, 1), free: 0, squash: 0, last: -1 });
+  balls.push({ x: n > 1 ? W * (side ? .7 : .3) + rnd(-.06, .06) * W : rnd(lo * .6 + hi * .4, lo * .4 + hi * .6), y: -r, vx: 0, vy: H * FALL, r, big, look: count++ % 3, a: rnd(0, 6), spin: rnd(-1, 1), free: 0, rest: 0, squash: 0, last: -1 });
   beep([660, 880], .07, "sine", .16);
 }
 const say = (text, x, y, now, color = "#ffe83d", size = 1) => words.push({ text, x, y, color, size, t: now });
-// 친 결과. 세기(0~1)는 손발의 빠르기, 방향은 맞은 자리와 휘두른 쪽에서 나온다. 늘 위로 뜨게 도와주되 살살 치면 낮게, 세게 치면 천장까지 간다
+// 친 결과. 세기(0~1)는 손발의 빠르기, 방향은 맞은 자리와 휘두른 쪽에서 나온다. 늘 위로 뜨게 도와주되 살살 치면 낮게, 세게 치면 화면 위로 날아갔다가 내려온다.
+// 가만히 들고 있는 손은 친 것이 아니다: 공이 낮게 튀며 옆으로 굴러떨어진다
 function strike(b, q, H) {
-  const speed = Math.hypot(q.vx, q.vy), power = clamp((speed / H - .25) / 1.5, 0, 1), soft = Math.max(H * .23, b.y - H * .4), hard = Math.max(soft, b.y - b.r + H * .12);
+  const speed = Math.hypot(q.vx, q.vy), power = clamp((speed / H - .25) / 1.5, 0, 1), soft = Math.max(H * .23, b.y - H * .4), hard = b.y + H * .35;
+  if (q.kind === "hand" && speed < H * .4) return { still: true, power: 0, rise: H * .1, go: (b.x < q.x ? -1 : 1) * H * .35 };
   const lean = clamp((b.x - q.x) / (b.r + q.r) * .8 + (speed ? q.vx / speed : 0) * power * 1.1, -1, 1);
   return { power, rise: soft + (hard - soft) * power, go: lean * H * (.2 + .75 * power) };
 }
 function hit(b, q, i, W, H, now) {
   // 풍선처럼 확 튀어 올랐다가 공기에 막혀 금방 느려지고 둥실 내려온다. 옆으로는 닿을 수 있는 곳까지만
-  const { power, rise, go } = strike(b, q, H), [lo, hi] = range(W, H);
+  const { still, power, rise, go } = strike(b, q, H), [lo, hi] = range(W, H);
+  if (still) { if (now < b.rest) return; b.rest = now + 1500; }   // 한 번 받친 공은 가만히 든 손을 지나 떨어진다. 휘두르면 언제든 칠 수 있다
   b.vx = (clamp(b.x + go * (n > 1 ? 1 : .6) + rnd(-.03, .03) * H, lo, hi) - b.x) * SIDE; b.vy = -kick(rise / H) * H; b.free = now + 260; b.squash = .7 + power; b.spin = b.vx / b.r * .5 + rnd(-1, 1);
+  if (still) { sfx("bounce", { pan: b.x / W * 1.4 - .7, up: 0, len: .1 }); return say("톡 쳐요!", b.x, b.y - b.r * 1.7, now, "#fff"); }
   const pass = b.last >= 0 && b.last !== i, save = q.kind === "foot" && b.y > floor - H * .34; b.last = i; rally++; touched++;
   let d = 1, text = "";
   if (pass) { d += 2; text = "나이스 패스!"; }
@@ -93,9 +97,8 @@ run({
       const s = pace * (b.big ? .82 : 1);
       b.vy += (FALL * H - b.vy) * (1 - Math.exp(-AIR * s)); b.vx *= Math.exp(-SIDE * s); b.x += b.vx * s; b.y += b.vy * s; b.a += b.spin * s; b.spin *= Math.exp(-s * .8); b.squash *= Math.exp(-dt * 7);
       if (b.x < b.r || b.x > W - b.r) { b.x = clamp(b.x, b.r, W - b.r); b.vx *= -.7; }
-      if (b.y < b.r + H * .02 && b.vy < 0) { b.y = b.r + H * .02; b.vy *= -.35; b.squash = .6; }   // 천장에 톡
       if (b.out) { if (b.y > floor - b.r) { b.y = floor - b.r; b.vy *= -.45; } continue; }
-      if (!over && now > b.free && b.vy > -H * .1) {
+      if (!over && now > b.free && b.y > 0 && b.vy > -H * .1) {
         let best = null, gap = 0;
         parts.forEach((list, i) => list.forEach(q => { const d = near(b, before[i].get(q.key) || q, q) - b.r - q.r; if (d < gap) { gap = d; best = [q, i]; } }));
         if (best) hit(b, ...best, W, H, now);
@@ -131,7 +134,7 @@ run({
       const k = b.squash * (reduced.matches ? 0 : .16), size = b.r * 2.08; g.save(); if (b.out) g.globalAlpha = clamp(1 - (now - b.out - 400) / 500, 0, 1);
       fx.shadow(g, b.x + b.r * .16, b.y + b.r * .22, b.r * 1.25, b.r * 1.25, .34);
       g.translate(b.x, b.y); g.scale(1 + k, 1 - k); g.rotate(reduced.matches ? 0 : b.a); (b.big ? bigSkin : skins[b.look])(g, 0, 0, size, size); g.restore();
-      if (b.y < -b.r * .2 && !b.out) label(g, "▼", b.x, U * .13, U * .06, "#ffe83d");   // 위에서 곧 내려올 공
+      if (b.y < -b.r * .2 && !b.out) label(g, "▼", b.x, U * .175, U * .07, "#ffe83d");   // 위에서 곧 내려올 공
     }
     for (const w of words) {
       const a = (now - w.t) / 1000; if (w.streak) { streak(g, W / 2, H * .24, U * .15, a, .9); continue; }
