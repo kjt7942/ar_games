@@ -48,14 +48,12 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
     }
     const gg = grid.getContext("2d");
     for (let i = 0; i <= 16; i++) {
-      const x = outX(i / 16) * W, major = i % 4 === 0;
-      gg.fillStyle = major ? "#18161478" : "#18161436"; gg.fillRect(x - 1, 0, 3, H);
-      gg.fillStyle = major ? "#eee1cf70" : "#dcd2c440"; gg.fillRect(x, 0, 1, H);
+      const x = Math.round(outX(i / 16) * W), major = i % 4 === 0;   // 1픽셀 실선. 옆의 옅은 그림자는 밝은 벽에서도 보이게 하려는 것
+      gg.fillStyle = major ? "#18161470" : "#18161438"; gg.fillRect(x + 1, 0, 1, H);
+      gg.fillStyle = major ? "#eee1cfa0" : "#dcd2c458"; gg.fillRect(x, 0, 1, H);
     }
     gg.font = `800 ${U * .026}px system-ui,sans-serif`; gg.textBaseline = "middle";
     drawNotes(gg);
-    gg.strokeStyle = "#211c18bd"; gg.lineWidth = 3; gg.strokeRect(x0 + 1.5, 1.5, x1 - x0 - 3, H - 3);
-    gg.strokeStyle = "#ac9c88a0"; gg.lineWidth = 1; gg.strokeRect(x0 + 3.5, 3.5, x1 - x0 - 7, H - 7);
     for (let i = 0; i < 16; i++) lamp(gg, i, false);
     scan.width = Math.ceil(U * .14); scan.height = 1;
     const sg = scan.getContext("2d"), gradient = sg.createLinearGradient(0, 0, scan.width, 0);
@@ -66,10 +64,9 @@ export function stage(g, { ink, outX, lines, yOf, lineOf, calm }) {
   function drawNotes(gg) {
     notes = lines().map(() => null);
     lines().forEach((m, i) => {
-      const y = yOf(i) * H, home = m % 12 === 0, thick = Math.max(1.35, U * (home ? .0033 : .0025));
-      gg.fillStyle = "#201b17a8"; gg.fillRect(x0, y - thick * 1.5, x1 - x0, thick * 3);
-      gg.fillStyle = pitches[m % 12][1] + (home ? "ff" : "d9");
-      gg.fillRect(x0, y - thick / 2, x1 - x0, thick);
+      const y = yOf(i) * H, top = Math.round(y);
+      gg.fillStyle = "#18161480"; gg.fillRect(x0, top + 1, x1 - x0, 1);
+      gg.fillStyle = pitches[m % 12][1]; gg.fillRect(x0, top, x1 - x0, 1);
       key(gg, m, y, false);
     });
   }

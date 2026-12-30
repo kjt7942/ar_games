@@ -54,6 +54,13 @@ nav button b{display:block;position:relative;height:1.15em;font-size:min(7.05vh,
   transform:scale(1.045);
 }
 #inks [aria-pressed=true] svg{color:var(--c)}
+#handSw{height:12vh;max-height:12vw;font-size:min(2.4vh,2.4vw)}
+#handSw::before{display:none}
+#handSw b{width:2em;height:1em;margin:0 auto .28em;font-size:min(4.4vh,4.4vw);border-radius:1em;background:#4b4744;box-shadow:inset 0 0 0 1px #0006;transition:background .15s}
+#handSw b::after{position:absolute;content:"";top:.12em;left:.12em;width:.76em;height:.76em;border-radius:50%;background:#f0eae0;transition:transform .15s}
+#handSw[aria-checked=true] b{background:#4fae7f}
+#handSw[aria-checked=true] b::after{transform:translateX(1em)}
+#handSw[aria-checked=false]{color:#a8a199}
 #acts button{width:13.6vh;height:13.6vh;max-width:14vw;max-height:14vw;font-size:min(2.3vh,2.3vw)}
 #acts b{font-size:min(4.8vh,4.8vw);color:#e1d9c8}
 #acts button::before{
@@ -236,7 +243,7 @@ button .toy[hidden],#intro li .toy[hidden]{display:none}
 
 </style></head><body>
 <video playsinline muted></video><canvas></canvas>
-<nav id="inks" aria-label="악기"></nav>
+<nav id="inks" aria-label="악기와 손 인식"><button id="handSw" role="switch" aria-checked="true"><b></b>손 인식</button></nav>
 <nav id="acts" aria-label="도구"><button id="rest"><b></b>일시정지</button><button id="song"><b></b>음악</button><button id="undo"><b></b>되돌리기</button><button id="wipe"><b></b>새 그림</button><button id="save"><b></b><span>영상 저장</span></button><button id="exit"><b></b>나가기</button></nav>
 <div id="tunes" class="panel" role="dialog" aria-label="음악 고르기" hidden><h2>어떤 음악으로 할까?</h2><div id="genres"></div><div id="scale" role="group" aria-label="음계"><button id="easy" aria-pressed="true">쉬운 음<small>막 그려도 듣기 좋아요</small></button><button id="full" aria-pressed="false">모든 음<small>아는 노래를 그려요</small></button></div><div><button id="slower">− 느리게</button><output id="bpm"></output><button id="faster">+ 빠르게</button><button class="yes" id="done">좋아요</button></div></div>
 <div id="pause" class="panel" role="dialog" aria-label="일시정지" hidden><h2>잠깐 쉬는 중</h2><p>나가면 지금 그림은 사라져요.</p><div><button class="yes" id="resume">계속하기</button><button id="leave">나가기</button></div></div>
@@ -297,9 +304,9 @@ for (let i = 0; i < 28; i++) {
 let W, H, ac, music, strokes = [], now = null, ink = "piano", tune = 0, sparks = [], queue = [], layer = document.createElement("canvas"), stale = true, credit = 0, rec;
 
 for (const [id, [name, color]] of Object.entries(INK)) {
-  const b = document.createElement("button"); b.style.setProperty("--c", color); b.dataset.ink = id; b.innerHTML = `<b>${icon(id)}</b>${name}`; b.onclick = () => choose(id); $("#inks").append(b);
+  const b = document.createElement("button"); b.style.setProperty("--c", color); b.dataset.ink = id; b.innerHTML = `<b>${icon(id)}</b>${name}`; b.onclick = () => choose(id); $("#handSw").before(b);
 }
-function choose(id) { ink = id; for (const b of $("#inks").children) b.setAttribute("aria-pressed", b.dataset.ink === id); music?.voice(id, 72, .7); }
+function choose(id) { ink = id; for (const b of document.querySelectorAll("[data-ink]")) b.setAttribute("aria-pressed", b.dataset.ink === id); music?.voice(id, 72, .7); }
 // ── 장르와 빠르기: 고르는 동안에도 음악이 흘러서 바로 들어볼 수 있다 ──
 TUNES.forEach((t, i) => {
   const b = document.createElement("button"), id = genreIcons[i];
@@ -388,7 +395,8 @@ c.onpointerup = c.onpointercancel = c.onlostpointercapture = () => { if (mouse) 
 
 // ── 손 찾기: 멀리 있는 작은 손도 잡도록 화면을 나눠 확대해 보고, 찾으면 손 주변만 계속 본다 ──
 let worker, busy = false, box = null, hunt = 0, joints = null, seen = 0, lastDet = 0, pinch = false, fist = 0, pen = null, mode = "", over = null, fps = 0, hold = false, held = 0;
-const ask = (m, img) => new Promise((ok, no) => { const { port1, port2 } = new MessageChannel(); if (!m.load) setTimeout(() => no(Error("응답 없음")), 3000); port1.onmessage = ({ data }) => { port1.close(); data.err ? no(Error(data.err)) : ok(data.r); }; worker.postMessage({ ...m, img }, [port2, img]); });
+const ask = (m, img) => new Promise((ok, no) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = ({ data }) => { port1.close(); data.err ? no(Error(data.err)) : ok(data.r); }; worker.postMessage({ ...m, img }, img ? [port2, img] : [port2]); });
+const within = (ms, job) => { let id; return Promise.race([job, new Promise((_, no) => id = setTimeout(() => no(Error("응답 없음")), ms))]).finally(() => clearTimeout(id)); };
 function view() {   // 카메라 원본에서 볼 네모. 화면 밖까지 나가면 그만큼 검은 여백이 되어, 가까이 온 큰 손도 알맞은 크기로 보인다
   const w = v.videoWidth, h = v.videoHeight; if (box) return box;
   const s = Math.min(w, h) * .62, cols = Math.max(2, Math.ceil(w / s * 1.25)), rows = Math.max(2, Math.ceil(h / s * 1.25)), k = hunt++, wide = Math.max(w, h) * [1.7, 1][(k >> 1) % 2];
@@ -396,23 +404,33 @@ function view() {   // 카메라 원본에서 볼 네모. 화면 밖까지 나�
   const n = (k >> 1) % (cols * rows), i = n % cols, r = (n - i) / cols; return { x: (w - s) * i / (cols - 1), y: (h - s) * r / (rows - 1), w: s, h: s };
 }
 async function look() {
-  if (busy || v.readyState < 2) return; busy = true;
+  if (!eye || busy || v.readyState < 2) return; busy = true;
   try {
-    const a = view(), found = await ask({}, await createImageBitmap(v, a.x, a.y, a.w, a.h)), t = performance.now(), dt = Math.max(.005, (t - lastDet) / 1000);
+    if (fresh) { fresh = false; await revive(); }
+    const a = view(), found = await within(3000, createImageBitmap(v, a.x, a.y, a.w, a.h).then(img => ask({}, img))), t = performance.now(), dt = Math.max(.005, (t - lastDet) / 1000);
+    if (!eye) return;   // 보는 사이에 손 인식을 껐다
     fps = fps * .9 + .1 / dt; lastDet = t;
     if (found) hand(found.map(p => ({ x: a.x + p.x * a.w, y: a.y + p.y * a.h, v: 1 })), t, dt);
-    else if (t - seen > (now ? 400 : 220)) { box = null; joints = null; pen = null; pinch = false; fist = 0; mode = ""; hover(null); if (!mouse) up(); }
+    else if (t - seen > (now ? 400 : 220)) lose();
     fails = 0;
-  } catch (e) { console.error("손 인식 실패", e); if (e.message === "응답 없음" || ++fails > 5) await revive(); }
+    if (!found && t - Math.max(seen, checked) > 2500) {   // 한동안 손이 없으면 인식기가 고장 난 것은 아닌지 시험한다
+      const fine = await within(3000, ask({ check: 1 })); checked = performance.now();
+      if (!fine) throw Error("인식기 고장");
+    }
+  } catch (e) { console.error("손 인식 실패", e); if (/응답 없음|고장/.test(e.message) || ++fails > 5) await revive(true); }
   finally { busy = false; }
 }
 // 인식기가 멈추거나 계속 실패하면 새로 띄운다
-let fails = 0;
-async function wake() {
+let fails = 0, checked = 0, waking = false;
+async function wake(safe) {
   worker?.terminate(); const w = worker = new Worker("handwork.js"), broken = new Promise((_, no) => w.onerror = () => no(Error("손 인식을 불러오지 못했어요.")));
-  console.info("손 인식:", await Promise.race([ask({ load: 1 }, await createImageBitmap(v)), broken]));
+  console.info("손 인식:", await Promise.race([ask({ load: 1, safe }, await createImageBitmap(v)), broken]));
 }
-async function revive() { fails = 0; box = joints = pen = null; mode = ""; up(); await wake().catch(e => console.error(e)); }
+async function revive(safe) { fails = 0; lose(); waking = true; await within(30000, wake(safe)).catch(e => console.error(e)); waking = false; }   // 한 번 고장 난 뒤에는 느려도 안전한 CPU로
+function lose() { box = joints = pen = null; pinch = false; fist = 0; mode = ""; hover(null); if (!mouse) up(); }
+// 손 인식 스위치: 끄면 터치로만 그리고, 다시 켜면 인식기를 새로 띄운다
+let eye = true, fresh = false;
+$("#handSw").onclick = () => { eye = fresh = !eye; $("#handSw").setAttribute("aria-checked", eye); if (!eye) lose(); };
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function shape(p, was) {   // 손 모양. 손 크기로 나눠서 거리와 상관없게 본다
   const size = Math.max(far(p[0], p[9]), far(p[5], p[17]) * 1.3) || 1, gap = far(p[4], p[8]) / size;
@@ -440,7 +458,7 @@ function hand(raw, t, dt) {
 }
 const fit = () => { const k = Math.max(W / v.videoWidth, H / v.videoHeight); return { k, x: (W - v.videoWidth * k) / 2, y: (H - v.videoHeight * k) / 2 }; };
 const screen = p => { const f = fit(); return { x: 1 - (f.x + p.x * f.k) / W, y: (f.y + p.y * f.k) / H }; };   // 거울 좌표
-function button(p) { const x = p.x * innerWidth, y = p.y * innerHeight; return [...document.querySelectorAll((panel() || "nav") + " button")].find(b => { const r = b.getBoundingClientRect(); return x > r.left - 8 && x < r.right + 8 && y > r.top - 6 && y < r.bottom + 6; }); }
+function button(p) { const x = p.x * innerWidth, y = p.y * innerHeight; return [...document.querySelectorAll((panel() || "nav") + " button:not(#handSw)")].find(b => { const r = b.getBoundingClientRect(); return x > r.left - 8 && x < r.right + 8 && y > r.top - 6 && y < r.bottom + 6; }); }
 function hover(b) { if (b === over) return; over?.classList.remove("over"); over = b; over?.classList.add("over"); }
 
 // ── 그리기 ──
@@ -487,7 +505,7 @@ function frame(t) {
     panelPen.style.left = pen.x * 100 + "%"; panelPen.style.top = pen.y * 100 + "%";
     panelPen.classList.toggle("pinched", mode === "draw");
   }
-  const tip = panel() ? "" : !joints ? "손을 카메라에 보여 주세요" : !strokes.length && !now ? "🤏 엄지와 검지를 모으고 그려 보세요" : t < credit ? `♪ ${music.title} ${Math.round(music.bpm)}` : "";
+  const tip = panel() ? "" : eye && (waking || fresh) ? "손 인식을 켜는 중…" : eye && !joints ? "손을 카메라에 보여 주세요" : !strokes.length && !now ? eye ? "🤏 엄지와 검지를 모으고 그려 보세요" : "화면에 손가락으로 그려 보세요" : t < credit ? `♪ ${music.title} ${Math.round(music.bpm)}` : "";
   if (tip && !mouse) art.hint(tip);
   if (debug) label(g, `손 ${fps.toFixed(0)}회/초 · ${mode || "없음"} · ${joints ? Math.round(shape(joints).size) + "px" : "-"}`, W / 2, H * .94, U * .035);
   record(pos);
