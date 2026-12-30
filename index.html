@@ -120,7 +120,6 @@ body>p{position:absolute;margin:0;right:max(3em,env(safe-area-inset-right));bott
 // 마지막에 고른 인원을 기억한다
 let players = "1"; try { const n = localStorage.getItem("arPlayers"); if (/^[123]$/.test(n)) players = n; } catch (e) {}
 // 카드 순서: 마지막에 한 게임이 가운데, 새 게임은 그 양옆. 인원을 바꾸면 할 수 있는 게임이 앞으로 온다
-if (!/[?&]test/.test(location.search)) document.querySelector("[data-game=clay]").remove();   // 시험판은 주소에 ?test를 붙였을 때만 보인다
 let cards = [...document.querySelectorAll("main button")], at = 0, last = null; try { last = localStorage.getItem("arGame"); } catch (e) {}
 { const mine = cards.filter(b => b.dataset.game === last), fresh = cards.filter(b => b.matches(".new") && !mine.includes(b)).reverse(), rest = cards.filter(b => !mine.includes(b) && !fresh.includes(b)); cards = [...mine, ...fresh.slice(0, 1), ...rest, ...fresh.slice(1)]; }
 for (const b of cards) { const k = document.createElement("i"); k.className = b.dataset.kind ? "kind m" : "kind"; k.textContent = b.dataset.kind || "몸 놀이"; b.append(k); b.dataset.who = b.dataset.max === "1" ? "1인용" : `1~${b.dataset.max || 2}인용`; }
