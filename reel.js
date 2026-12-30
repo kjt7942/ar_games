@@ -1,5 +1,6 @@
 // 명장면: 게임 중 화면을 작은 사진으로 계속 찍어 두었다가, 끝나면 웃긴 순간만 골라 다시 보여준다.
 // 사진과 영상은 이 기기의 메모리에만 있다. 저장하기를 누를 때만 파일로 남고, 전송하지 않는다.
+import { whole } from "./mp4.js";
 const FPS = 12, LONG = 854, BEFORE = 1450, KEEP = 3, SHOW = 5, APART = 3000;
 const calmDown = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -197,7 +198,7 @@ function tapeOf(ac, box) {
   return {
     sound,
     // 다 담길 때까지 잠깐 기다린다. 막히면 영상 없이 넘어간다
-    finish: () => { live = false; if (tape.state === "inactive") return Promise.resolve(null); const end = new Promise(r => tape.onstop = () => r(bits.length ? new Blob(bits, { type }) : null)); tape.stop(); return Promise.race([end, wait(2000)]).then(b => b || null); }
+    finish: () => { live = false; if (tape.state === "inactive") return Promise.resolve(null); const end = new Promise(r => tape.onstop = () => r(bits.length ? new Blob(bits, { type }) : null)); tape.stop(); return Promise.race([end, wait(2000)]).then(b => b ? whole(b) : null); }
   };
 }
 

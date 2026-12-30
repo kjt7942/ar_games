@@ -253,6 +253,7 @@ button .toy[hidden],#intro li .toy[hidden]{display:none}
 <ul><li><b></b><span>모으면 그리기</span></li><li><b></b><span>펴면 멈춤</span></li><li><b></b><span>주먹은 지우개</span></li></ul><button id="go">시작</button></div></div>
 <script type="module">
 import { smooth, label } from "../motionkit.js";
+import { whole } from "../mp4.js";
 import { band, TUNES, SLOW, FAST } from "./band.js";
 import { snap, LINES, lineOf, yOf, setScale } from "./melody.js";
 import { icon, genreIcons, stage } from "./art.js";
@@ -519,7 +520,7 @@ function record(pos) {
   if (!rec.tape && pos >= rec.from) {
     const type = ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/webm;codecs=vp9,opus", "video/webm"].find(t => MediaRecorder.isTypeSupported(t)), bits = [], tape = rec.tape = new MediaRecorder(new MediaStream([...c.captureStream(30).getVideoTracks(), ...music.stream().getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 6e6 });
     tape.ondataavailable = e => bits.push(e.data);
-    tape.onstop = () => { const a = document.createElement("a"), url = URL.createObjectURL(new Blob(bits, { type })); a.href = url; a.download = "리듬그리기." + (type.includes("mp4") ? "mp4" : "webm"); a.click(); setTimeout(() => URL.revokeObjectURL(url), 9e3); rec = null; state("영상 저장"); };
+    tape.onstop = async () => { const a = document.createElement("a"), url = URL.createObjectURL(await whole(new Blob(bits, { type }))); a.href = url; a.download = "리듬그리기." + (type.includes("mp4") ? "mp4" : "webm"); a.click(); setTimeout(() => URL.revokeObjectURL(url), 9e3); rec = null; state("영상 저장"); };
     tape.start(); state("녹화 중");
   } else if (rec.tape?.state === "recording" && pos >= rec.from + 1.05) { rec.tape.stop(); state("저장 중…"); }
 }

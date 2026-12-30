@@ -2,9 +2,8 @@
 // 손 조작을 켜면 메인 화면과 결과 화면의 버튼을 손으로 고른다: 버튼 위에 HOLD 동안 머무르면 누른 것으로 본다.
 (() => {
   const HOLD = 2000, GRACE = 1000, KEEP = 600, RAISE = 400, SLIP = 350;   // 단추에 data-hold가 있으면 그 시간을 쓴다(화살표 1초). GRACE: 화면이 바뀐 직후에는 고르지 않는다 (게임 끝에 휘두르던 손이 버튼을 누르지 않게)
-  const $ = s => document.querySelector(s), video = $("#cam"), box = $("#mirror"), cursor = $("#cursor"), say = $("#mirror p"), ring = $("#mirror i"), toggle = $("#handBtn"), flip = $("#camBtn");
-  let worker, loading, loaded = false, loadedFor = 0, seeing = 0, opening, turn = 0, tries = 0, face = "user";
-  try { if (localStorage.getItem("arCamera") === "environment") face = "environment"; } catch (e) {}
+  const $ = s => document.querySelector(s), video = $("#cam"), box = $("#mirror"), cursor = $("#cursor"), say = $("#mirror p"), ring = $("#mirror i"), toggle = $("#handBtn");
+  let worker, loading, loaded = false, loadedFor = 0, seeing = 0, opening, turn = 0, tries = 0;
 
   function release() {
     turn++; opening = null;
@@ -14,7 +13,7 @@
     const mine = turn;
     if (!navigator.mediaDevices) { opening = null; throw Error("이 브라우저에서는 카메라를 쓸 수 없어요. Chrome으로 열어주세요."); }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: face, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
       if (mine !== turn) { stream.getTracks().forEach(t => t.stop()); throw Error("카메라가 꺼졌어요. 다시 눌러주세요."); }
       video.srcObject = stream;
       stream.getVideoTracks()[0].onended = () => { if (video.srcObject === stream) release(); };
@@ -169,7 +168,7 @@
       say.textContent = "동작 인식 불러오는 중…";
       await (loading || load(1));
     } catch (e) {
-      if (!on || mine !== tries) return;   // 카메라를 바꿔 새로 켜는 중이면 앞의 실패는 무시한다
+      if (!on || mine !== tries) return;   // 다시 켜는 중이면 앞의 실패는 무시한다
       stop(); box.hidden = false;
       say.textContent = e.name === "NotAllowedError" ? "카메라 권한을 허용해 주세요" : e.message;
     }
@@ -184,15 +183,6 @@
     window.gameAudio ??= new AudioContext(); gameAudio.resume();
     start();
   };
-  // 앞뒤 카메라 바꾸기. 고른 쪽을 기억하고, 켜져 있으면 바로 다시 켠다. 놀다가 손으로 잘못 바꾸지 않게 터치로만 누른다
-  const label = () => { flip.dataset.face = face === "environment" ? "뒤" : "앞"; flip.setAttribute("aria-label", `카메라 전환 (지금 ${flip.dataset.face} 카메라)`); };
-  flip.onclick = () => {
-    face = face === "user" ? "environment" : "user"; label();
-    try { localStorage.setItem("arCamera", face); } catch (e) {}
-    release(); aim = owner = raiser = null;
-    if (on) start();
-  };
-  label();
   addEventListener("popstate", () => { if (!on) release(); });
   document.addEventListener("visibilitychange", () => { if (document.hidden) release(); else if (on) start(); });
 })();

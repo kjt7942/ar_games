@@ -18,13 +18,15 @@ const sun = paint(512, 512, g => {
   g.fillStyle = l; g.translate(256, 256);
   for (let k = 0; k < 12; k++) { g.rotate(Math.PI / 6); g.beginPath(); g.moveTo(0, 0); g.lineTo(-34, -256); g.lineTo(34, -256); g.fill(); }
 });
+// 한 사람이 뛰는 너비 [왼쪽 끝, 너비]. 혼자면 화면 끝까지 달리지 않게 카메라 폭의 62%만 가운데에 쓴다 (둘이면 반씩, 세로 화면이면 화면 폭 그대로)
+const field = (i, W, H) => { const lane = W / n, wide = Math.min(lane, Math.max(W, H * 16 / 9) * .62); return [i * lane + (lane - wide) / 2, wide]; };
 // 바구니는 한 사람에 셋
-const pots = i => [1, 3, 5].map(k => i + k / 6);
+const pots = (i, W, H) => { const [x, wide] = field(i, W, H); return [1, 3, 5].map(k => x + wide * k / 6); };
 // 솟는 길: T초 뒤 얼굴 높이(ty)에서 잠깐 멈췄다가 다시 떨어진다
 const at = (o, a, H) => { const u = a / o.T; return { x: o.x0 + (o.x1 - o.x0) * Math.min(u, 1.1), y: o.ty + (H * .93 - o.ty) * (u - 1) ** 2 }; };
-// 떨어질 자리는 칸 너비를 0~1로 본 값(u). 2인 대결은 양쪽 자리가 같아서 공평하다
+// 떨어질 자리는 뛰는 너비를 0~1로 본 값(u). 2인 대결은 양쪽 자리가 같아서 공평하다
 function launch(W, H, S, el, now) {
-  const lane = W / n, up = (Math.random() - .5) * S * .7, T = 1.25 - el * .009, old = spot, live = items.find(o => o.kind === BOMB);
+  const up = (Math.random() - .5) * S * .7, T = 1.25 - el * .009, old = spot, live = items.find(o => o.kind === BOMB);
   // 과일은 늘 앞 과일에서 멀리(칸의 34~56%) 떨어뜨려 크게 움직이게 하고, 아직 떠 있는 폭탄과는 떼어 놓는다
   const free = Array.from({ length: 101 }, (_, k) => k / 100).filter(u => Math.abs(u - old) > .34 && Math.abs(u - old) < .56 && !(live && Math.abs(u - live.u) < GAP));
   spot = free[Math.floor(Math.random() * free.length)];
@@ -33,10 +35,10 @@ function launch(W, H, S, el, now) {
   const busy = [old, spot, ...items.map(o => o.u)], end = Math.min(...busy) >= GAP ? 0 : Math.max(...busy) <= 1 - GAP ? 1 : null;
   if (!live && end !== null && Math.random() < (el > 12 ? .7 : .35)) shots.unshift({ u: end, kind: BOMB });
   for (let i = 0; i < n; i++) {
-    const lo = i * lane + S * 1.2, wide = lane - S * 2.4, ty = Math.max(H * .2, Math.min(H * .62, (face[i]?.rest ?? H * .35) + up));
+    const [x, room] = field(i, W, H), lo = x + S * 1.2, wide = room - S * 2.4, ty = Math.max(H * .2, Math.min(H * .62, (face[i]?.rest ?? H * .35) + up));
     let taken = items.find(o => o.i === i && o.kind === BOMB)?.x0;   // 폭탄이 나온 바구니에서는 과일을 쏘지 않는다
     for (const { u, kind } of shots) {
-      const x1 = lo + u * wide, x0 = pots(i).map(p => p * lane).filter(x => x !== taken).sort((a, b) => Math.abs(a - x1) - Math.abs(b - x1))[0];
+      const x1 = lo + u * wide, x0 = pots(i, W, H).filter(x => x !== taken).sort((a, b) => Math.abs(a - x1) - Math.abs(b - x1))[0];
       if (kind === BOMB) taken = x0;
       items.push({ i, u, kind, x0, x1, ty, T, t: now + WARN * 1000 });
     }
@@ -95,7 +97,7 @@ run({
         pops.push({ i, combo: combo[i], bomb, star: o.kind === "star", color, x: f.x, y: f.y, t: now });
         if (full) {   // 5연속마다 바구니에서 과일이 와르르 솟는다
           beep([659, 784, 988, 1319], .07, "triangle", .24);
-          if (!reduced.matches) for (const x of pots(i)) [...FRUIT, "star"].forEach((kind, k) => flying.push({ kind, x: x * lane, y: H * .9, vx: S * (k - 3) * 1.3, vy: -S * (12 + Math.random() * 6), a: k, spin: (Math.random() - .5) * 14, t: now }));
+          if (!reduced.matches) for (const x of pots(i, W, H)) [...FRUIT, "star"].forEach((kind, k) => flying.push({ kind, x, y: H * .9, vx: S * (k - 3) * 1.3, vy: -S * (12 + Math.random() * 6), a: k, spin: (Math.random() - .5) * 14, t: now }));
         }
         fx.hit({ x: f.x, y: f.y, W, H, r: S * .62, color, big: o.kind === "star" || full, bomb, now });
         fx.score({ x: f.x, y: f.y - f.w, W, H, R: S * .62, d, text: (bomb ? "" : "냠! +") + d, player: i, color, now });
@@ -122,8 +124,8 @@ run({
       g.globalAlpha = (1 - u) * .85; g.fillStyle = DROP[s.color]; g.beginPath(); g.ellipse(s.x, H - S * .1, S * (.9 + .5 * Math.min(1, u * 7)), S * .26, 0, 0, 7); g.fill(); g.globalAlpha = 1;
     }
     for (const o of items) dotted(g, o, (now - o.t) / 1000, S, H);
-    for (let i = 0; i < n; i++) for (const p of pots(i)) {   // 쏘기 직전에는 바구니가 빛나며 떨고, 쏘는 순간 튄다
-      const x = p * lane, soon = items.find(o => o.x0 === x && !o.shot), since = (now - (kick[x] || 0)) / 200, hop = since < 1 && !reduced.matches ? Math.sin(since * Math.PI) * .22 : 0;
+    for (let i = 0; i < n; i++) for (const x of pots(i, W, H)) {   // 쏘기 직전에는 바구니가 빛나며 떨고, 쏘는 순간 튄다
+      const soon = items.find(o => o.x0 === x && !o.shot), since = (now - (kick[x] || 0)) / 200, hop = since < 1 && !reduced.matches ? Math.sin(since * Math.PI) * .22 : 0;
       if (soon) { g.save(); g.globalAlpha = .55; g.fillStyle = soon.kind === BOMB ? "#ff3b3b" : "#ffe83d"; g.beginPath(); g.arc(x, H - S * .5, S * 1.35, 0, 7); g.fill(); g.restore(); }
       wicker(g, x + (soon && !reduced.matches ? Math.sin(now / 14) * S * .05 : 0), H - S * (.52 + hop * .5), S * 2.1 * (1 - hop * .4), S * 1.25 * (1 + hop));
     }
