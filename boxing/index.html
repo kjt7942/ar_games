@@ -118,9 +118,9 @@ function ring(g, W, H, U) {
 }
 // 꼬꼬의 자리와 크기. 예고 때는 가리키고, 맞을 때와 어지러울 때는 달리는 그림을 흔든다
 function foe(g, m, i, W, H, now) {
-  const lane = W / n, s = Math.min(H * .36, lane * .55), x = (i + .5) * lane, y = clamp(m.rest - m.u * 1.3, s * .6 + H * .08, H * .45);
+  const lane = W / n, s = Math.min(H * .28, lane * .45), x = (i + .5) * lane, y = clamp(m.rest - m.u * 1.3, s * .5 + H * .1, H * .45);
   const still = reduced.matches, dizzy = m.phase === "counter", bob = still ? 0 : Math.sin(now / 170 + i) * s * .025;
-  g.save(); g.translate(x, y + bob); if (dizzy && !still) g.rotate(Math.sin(now / 90) * .09);
+  g.save(); g.globalAlpha = .8; g.translate(x, y + bob); if (dizzy && !still) g.rotate(Math.sin(now / 90) * .09);
   (m.phase === "wind" ? point : run_)(g, 0, 0, 0, s);
   g.restore();
   const wind = m.phase === "wind" ? m.shot : null;

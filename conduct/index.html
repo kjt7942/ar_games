@@ -28,7 +28,7 @@ run({
   draw(g,W,H,slots,now,dt) {
     const t=audio.currentTime, pos=(t-origin)/beat, lane=W/men.length, U=Math.min(lane,H), phase=((pos%1)+1)%1;
     if(pos>total+.5) { const rate=Math.max(...men.map(m=>m.hits))/total; return {...versus(men.map(m=>m.score)),stars:rate>=.75?3:rate>=.45?2:1}; }
-    const grad=g.createLinearGradient(0,0,0,H); grad.addColorStop(0,"#130d31"); grad.addColorStop(.7,"#361b45"); grad.addColorStop(1,"#130d25"); g.fillStyle=grad; g.fillRect(0,0,W,H);
+    const grad=g.createLinearGradient(0,0,0,H); grad.addColorStop(0,"#130d31"); grad.addColorStop(.7,"#361b45"); grad.addColorStop(1,"#130d25"); g.globalAlpha=.6; g.fillStyle=grad; g.fillRect(0,0,W,H); g.globalAlpha=1;   // 지휘하는 내 모습이 비쳐 보이게
     men.forEach((m,i)=>{
       const p=slots[i], N=nodes(i,men.length,W,H), center=lane*(i+.5), next=clamp(Math.ceil(pos),0,total-1), active=N[next%4], dtime=origin+next*beat-t;
       const right=hand(p,16,i,men.length,W,H), left=hand(p,15,i,men.length,W,H); let baton=right, other=left;
@@ -44,7 +44,7 @@ run({
       const j=Math.round(pos), delta=t-(origin+j*beat), node=N[((j%4)+4)%4];
       if(j>=0&&j<total&&Math.abs(delta)<=.24&&baton&&!m.done.has(j)) { const distance=m.prev?segment(node,m.prev,baton):Math.hypot(node.x-baton.x,node.y-baton.y); if(distance<U*.075) burst(m,i,node,delta,now,W,H,j); }
       const expired=Math.min(total-1,Math.floor(pos-.24/beat)); if(expired>m.missed){ for(let k=m.missed+1;k<=expired;k++) if(k>=0&&!m.done.has(k)) m.combo=0; m.missed=expired; }
-      const cue=Math.floor(Math.max(0,pos)/8), forte=cue%2===0; if(pos>=0&&pos<total&&other&&m.cue!==cue&&(forte?other.height>.45:other.height<-.15)){m.cue=cue;m.score+=10;m.aura=1;m.message={text:"표현력 +10",t:now,color:"#ffd887"};sfx("star");}
+      const cue=Math.floor(Math.max(0,pos)/8), forte=cue%2===0; if(pos>=0&&pos<total&&other&&m.combo>1&&m.cue!==cue&&(forte?other.height>.45:other.height<-.15)){m.cue=cue;m.score+=10;m.aura=1;m.message={text:"표현력 +10",t:now,color:"#ffd887"};sfx("star");}
       m.aura=Math.max(0,m.aura-dt*.25); if(m.aura) fx.glow(g,"gold",center,H*.52,U*.5,m.aura*.4);
       label(g,forte?"ff 포르테 · 왼손 높이":"pp 피아노 · 왼손 낮게",center,H*.85,Math.min(U*.038,lane*.038),"#ffdf9b");
       if(baton){m.trail.push({x:baton.x,y:baton.y,t:now});m.trail=m.trail.filter(q=>now-q.t<450);if(!reduced.matches&&m.trail.length>1){g.strokeStyle="#ffe780aa";g.lineWidth=U*.014;g.lineCap="round";g.beginPath();m.trail.forEach((q,k)=>k?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y));g.stroke();}g.strokeStyle="#fff8cf";g.lineWidth=U*.012;g.lineCap="round";g.beginPath();g.moveTo(baton.x,baton.y);g.lineTo(baton.x+U*.06,baton.y-U*.1);g.stroke();fx.glow(g,"gold",baton.x,baton.y,U*.07,.7);m.prev={...baton};} else {m.prev=null;m.trail=[];label(g,"오른손을 보여 주세요",center,H*.58,U*.04,"#fff");}

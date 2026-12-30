@@ -66,7 +66,7 @@ function banner(g, W, H, U, now) {
   let size = Math.min(U * .1, W * .075);
   const text = cmd.parts.map(p => p[0]).join("");
   g.font = `bold ${size}px sans-serif`; size *= Math.min(1, W * .86 / g.measureText(text).width); g.font = `bold ${size}px sans-serif`;
-  const wide = g.measureText(text).width, y = H * .21, left = (W - wide) / 2, w = wide + size, h = size * 1.55;
+  const wide = g.measureText(text).width, y = H * .78, left = (W - wide) / 2, w = wide + size, h = size * 1.55;
   const rest = Math.max(0, 1 - (now - cmd.t) / cmd.ms);
   g.save(); g.fillStyle = "#0a1238e0"; g.strokeStyle = "#fff"; g.lineWidth = U * .007; g.beginPath(); g.roundRect((W - w) / 2, y - h / 2, w, h, h * .28); g.fill(); g.stroke();
   let x = left;

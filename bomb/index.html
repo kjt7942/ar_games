@@ -30,7 +30,7 @@ function hit(i, power, now, W, H) {
   const flight=clamp((power>.55 ? .68 : 1.05)/b.speedMult,.4,1.1), gravity=H*.82;
   b.vx=(target-b.x)/flight; b.vy=(floor-b.r-b.y-.5*gravity*flight*flight)/flight;
   b.vy=Math.min(b.vy, -H*(power>.55 ? .16 : .42));
-  if (cpu && !i) { cpu.goal=clamp(target,net+W*.06,W-W*.05); cpu.miss=Math.random()<clamp(.07+power*.23+(b.fuse<2.5?.18:0)+(b.speedMult-1)*.15,.07,.5); cpu.decided=false; }
+  if (cpu && !i) { cpu.goal=clamp(target,net+W*.06,W-W*.05); cpu.miss=Math.random()<clamp(.03+power*.16+(b.fuse<2.5?.18:0)+(b.speedMult-1)*.15,.07,.5); cpu.decided=false; }
   sfx("bounce",{pan:i?.5:-.5,up:b.hits%10,len:.2});
   if(power>.55) sfx("dodge",{pan:i?.5:-.5});
   fx.hit({x:b.x,y:b.y,W,H,r:b.r*.65,color:i?"blue":"gold",big:power>.55,now});
@@ -43,17 +43,17 @@ function explode(now,W,H) {
 }
 const game={
   scene:"balloon", track:"balloon", duration:90, max:2, title:"시한폭탄 배구",
-  help:"터지기 전에 <b>시한폭탄</b>을 넘겨라!", tips:[["bomb","0초 되면 대폭발!"],["hand","넘길수록 속도 UP"],["star","하트 3개 대결"]],
-  start(players,now) { n=players; start=now; hearts=[3,3]; ball=null; round=0; server=0; nextServe=now+800; endAt=0; blast=null; previous=Array.from({length:n},()=>new Map()); floor=0; cpu=n===1?{x:0,goal:0,hop:0,miss:false,decided:false}:null; },
+  help:"터지기 전에 <b>시한폭탄</b>을 넘겨라!", tips:[["bomb","0초 되면 대폭발!"],["hand","넘길수록 속도 UP"],["star","하트 5개 대결"]],
+  start(players,now) { n=players; start=now; hearts=[5,5]; ball=null; round=0; server=0; nextServe=now+800; endAt=0; blast=null; previous=Array.from({length:n},()=>new Map()); floor=0; cpu=n===1?{x:0,goal:0,hop:0,miss:false,decided:false}:null; },
   draw(g,W,H,slots,now,dt) {
     const U=Math.min(W,H), elapsed=(now-start)/1000; net=W*(n===1?.67:.5); top=H*.5;
     let foot=[]; for(const p of slots) if(p && p[27].v>.4 && p[28].v>.4) foot.push(Math.max(p[27].y,p[28].y,p[31].y,p[32].y));
     const targetFloor=foot.length?clamp(Math.max(...foot)+U*.02,H*.78,H*.95):H*.95; floor=floor?floor+(targetFloor-floor)*Math.min(1,dt*3):targetFloor;
     if (!endAt && elapsed>=90) { endAt=now+800; ball=null; }
-    if (endAt && now>=endAt) { const [a,b]=hearts, win=a>b; return {title:a===b?"무승부!":n===1?(win?"꼬꼬를 이겼다!":"꼬꼬 승리!"):(win?"왼쪽 승리!":"오른쪽 승리!"),points:`${a} : ${b}`,stars:a===b?2:win?3:1}; }
+    if (endAt && now>=endAt) { const [a,b]=hearts, win=a>b; return {title:a===b?"무승부!":n===1?(win?"꼬꼬를 이겼다!":"꼬꼬 승리!"):(win?"왼쪽 승리!":"오른쪽 승리!"),points:`${a} : ${b}`,stars:n>1?3:a===b?2:win?3:1}; }
     if (!endAt && !ball && now>=nextServe && slots.every(Boolean)) serve(now,W,H,U);
     const limbs=slots.map(p=>parts(p,U,H));
-    if(cpu) { cpu.x ||= W*.85; const step=W*.3*dt; cpu.x+=clamp(cpu.goal-cpu.x,-step,step); cpu.hop*=Math.exp(-dt*6); }
+    if(cpu) { cpu.x ||= W*.85; const step=W*.45*dt; cpu.x+=clamp(cpu.goal-cpu.x,-step,step); cpu.hop*=Math.exp(-dt*6); }
     const b=ball;
     if(b && !endAt) {
       b.fuse-=dt; b.vy+=H*.82*dt; b.x+=b.vx*dt; b.y+=b.vy*dt;
@@ -86,7 +86,7 @@ const game={
     }
     if(blast && now-blast.at<1700) {cheer(g,W*.5,H*.3,0,U*.25);label(g,"대폭발!",W*.5,H*.5,U*.1,"#ffdf37");label(g,(n===1?(blast.lose?"꼬꼬":"나"):(blast.lose?"오른쪽":"왼쪽"))+" 하트 -1!",W*.5,H*.6,U*.06,"#fff");}
     slots.forEach((p,i)=>{if(!p)label(g,"화면 안으로 와주세요",(i+.5)*W/n,H*.5,U*.05);});
-    scoreboard(hearts.map(v=>"❤️".repeat(v)+"🖤".repeat(3-v)),Math.max(0,Math.ceil(90-elapsed))+"초",90-elapsed<=10);
+    scoreboard(hearts.map(v=>"❤️ "+v),Math.max(0,Math.ceil(90-elapsed))+"초",90-elapsed<=10);
   }
 };
 if (/[?&]debug/.test(location.search)) window.game=game;

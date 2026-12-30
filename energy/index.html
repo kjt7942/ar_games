@@ -7,7 +7,7 @@ import { picture, scoreboard, fx } from "../motionart.js";
 
 const TIME = 60, COLORS = ["#4ceeff", "#ffbe36"], kko = picture("kko-run"), panic = picture("kko-point");
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-let n, t0, clashX, score, players, celebration, rounds;
+let n, t0, clashX, score, players, celebration, rounds, roundAt, ends;
 
 function control(p, state, dt, U) {
   if (!p || [11, 12, 15, 16].some(i => p[i].v < .4)) {
@@ -24,17 +24,18 @@ function control(p, state, dt, U) {
   const burst = !joined && state.joined ? state.charge : 0;
   if (burst) { state.charge *= .18; state.pulse = Math.max(state.pulse, burst); }
   state.pulse *= Math.exp(-dt * 1.7);
-  const target = .015 + moving * (.75 + extended * .2) + state.pulse * .6;
+  // 모으는 동안은 버티고, 가득 모아 터뜨리는 쪽이 마구 흔드는 쪽보다 세다
+  const target = joined ? .2 + state.charge * .12 : .015 + moving * (.38 + extended * .1) + state.pulse * 1.3;
   state.power += (target - state.power) * (1 - Math.exp(-dt * 7));
   state.joined = joined; state.hands = { x, y }; state.moving = moving;
 }
 
-function beam(g, x1, x2, y, U, color, power, now) {
+function beam(g, a, b, U, color, power, now) {
   const wave = reduced.matches ? 0 : Math.sin(now / 120) * U * .009;
   g.save(); g.globalCompositeOperation = "lighter"; g.lineCap = "round";
   for (const [width, tint, alpha] of [[.115, color, .18], [.065, color, .6], [.025, "#fff", .95]]) {
     g.lineWidth = U * width * (.75 + Math.min(power, 1) * .45); g.strokeStyle = tint; g.globalAlpha = alpha;
-    g.beginPath(); g.moveTo(x1, y); g.quadraticCurveTo((x1 + x2) / 2, y + wave, x2, y); g.stroke();
+    g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + wave, b.x, b.y); g.stroke();
   }
   g.restore();
 }
@@ -52,7 +53,7 @@ run({
   title: "에너지파 대결", help: "기를 모아 <b>에너지파</b>로 상대를 밀어내라!",
   tips: [["hand", "양손 모아 기 충전"], ["star", "앞으로 밀어 펌핑!"], ["kko-run", "중앙 구체를 밀어내면 승리"]],
   start(p, now) {
-    n = p; t0 = now; clashX = .5; score = [0, 0]; rounds = 0; celebration = null;
+    n = p; t0 = now; clashX = .5; score = [0, 0]; rounds = 0; roundAt = now; ends = null; celebration = null;
     players = Array.from({ length: 2 }, () => ({ charge: 0, pulse: 0, power: 0, joined: false, hands: null, moving: 0 }));
   },
   draw(g, W, H, slots, now, dt) {
@@ -67,9 +68,9 @@ run({
     control(slots[0], players[0], dt, U);
     if (n > 1) control(slots[1], players[1], dt, U);
     else players[1].power = .25 + Math.min(rounds * .025, .14) + .12 * (1 + Math.sin(el * 1.8)) / 2;
-    if (celebration && now >= celebration.until) { celebration = null; clashX = .5; players.forEach(p => { p.pulse = 0; p.charge = 0; }); }
+    if (celebration && now >= celebration.until) { celebration = null; clashX = .5; roundAt = now; players.forEach(p => { p.pulse = 0; p.charge = 0; }); }
     if (!celebration) {
-      clashX = clamp(clashX + (players[0].power - players[1].power) * dt * .19, 0, 1);
+      clashX = clamp(clashX + (players[0].power - players[1].power) * dt * (n > 1 ? .42 : .19) * (1 + (now - roundAt) / 9000), 0, 1);   // 오래 맞서면 점점 크게 밀린다
       if (clashX >= .88 || clashX <= .12) {
         const win = +(clashX <= .12); score[win]++; rounds++;
         celebration = { until: now + 1100, win };
@@ -77,10 +78,13 @@ run({
         fx.hit({ x: clashX * W, y, W, H, r: U * .1, color: win ? "gold" : "blue", big: true, now });
       }
     }
-    const x = clashX * W;
-    beam(g, W * .08, x, y, U, COLORS[0], players[0].power, now);
-    beam(g, W * .92, x, y, U, COLORS[1], players[1].power, now);
-    orb(g, x, y, U, now);
+    // 광선은 내 손에서 나가고, 두 손 사이(혼자면 손과 꼬꼬 사이)에서 구체가 밀린다
+    ends ??= [{ x: W * .2, y }, { x: W * .88, y }];
+    ends.forEach((e, i) => { const h = i < n && players[i].hands, k = 1 - Math.exp(-dt * 10); if (h) { e.x += (h.x - e.x) * k; e.y += (h.y - e.y) * k; } });
+    const u = clamp((clashX - .12) / .76, 0, 1), x = ends[0].x + (ends[1].x - ends[0].x) * u, oy = ends[0].y + (ends[1].y - ends[0].y) * u;
+    beam(g, ends[0], { x, y: oy }, U, COLORS[0], players[0].power, now);
+    beam(g, ends[1], { x, y: oy }, U, COLORS[1], players[1].power, now);
+    orb(g, x, oy, U, now);
     if (n === 1) {
       const nervous = clashX > .68, tall = Math.min(H * .34, W * .2);
       g.save(); g.translate(W * .88, H * .72); if (!reduced.matches && nervous) g.rotate(Math.sin(now / 80) * .1); (nervous ? panic : kko)(g, 0, 0, 0, tall); g.restore();
@@ -95,7 +99,7 @@ run({
     const barX = W * .2, barW = W * .6, barY = H * .88, h = U * .025;
     g.save(); g.lineWidth = U * .006; g.strokeStyle = "#fff"; g.fillStyle = COLORS[1]; g.fillRect(barX, barY, barW, h); g.fillStyle = COLORS[0]; g.fillRect(barX, barY, barW * clashX, h); g.strokeRect(barX, barY, barW, h); g.fillStyle = "#fff"; g.fillRect(barX + barW * clashX - U * .005, barY - h * .35, U * .01, h * 1.7); g.restore();
     if (celebration) label(g, (n === 1 ? (celebration.win ? "꼬꼬" : "나") : (celebration.win ? "오른쪽" : "왼쪽")) + " 득점!", W / 2, H * .32, U * .085, "#ffe83d");
-    else label(g, players[0].joined ? "팔을 흔들어 밀어내요!" : "양손 모아 기 충전!", W / 2, H * .76, Math.min(U * .05, W * .055), "#fff");
+    else label(g, players.some((p, i) => i < n && p.joined && p.charge > .9) ? "지금 밀어!!" : players[0].joined ? "기 모으는 중…" : "양손 모아 기 충전!", W / 2, H * .76, Math.min(U * .05, W * .055), "#fff");
     scoreboard(score, Math.max(0, Math.ceil(TIME - el)) + "초", TIME - el <= 10);
     if (/[?&]debug/.test(location.search)) window.game = { clashX, score, players, celebration, rounds, el, n };
   }

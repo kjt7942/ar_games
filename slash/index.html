@@ -76,8 +76,8 @@ run({
     targets=targets.filter(t=>!t.gone);
     for(const a of attacks) {
       const x=W/players*(a.i+.5), y=H*.43, u=(now-a.born)/1400;
-      if(u>=1){const good=guard(slots[a.i]);scores[a.i]+=good?20:-10;if(!good)combos[a.i]=0;sfx(good?"star":"boom");fx.hit({x,y,W,H,r:U*.11,color:"gold",big:good,bomb:!good,now});fx.score({x,y,W,H,R:U*.06,d:good?20:-10,text:good?"+20":"-10",player:a.i,now});messages.push({x,y:y-U*.13,text:good?"완벽 방어!":"방어 실패!",color:good?"#ffe762":"#ff8090",born:now});a.done=true;continue;}
-      g.save();g.strokeStyle="#ff374f";g.fillStyle="#ff273b44";g.lineWidth=U*.012;g.beginPath();g.arc(x,y,U*(.22-.12*u),0,Math.PI*2);g.fill();g.stroke();g.fillStyle="#ffdb55";g.beginPath();g.arc(x,y-U*.3*(1-u),U*.04,0,Math.PI*2);g.fill();g.restore();label(g,"❌ 양팔 X자 가드!",x,H*.22,Math.min(U*.055,W/players*.09),"#ff626e");
+      if(u>=1){const good=guard(slots[a.i]);scores[a.i]=Math.max(0,scores[a.i]+(good?20:-10));if(!good)combos[a.i]=0;sfx(good?"star":"boom");fx.hit({x,y,W,H,r:U*.11,color:"gold",big:good,bomb:!good,now});fx.score({x,y,W,H,R:U*.06,d:good?20:-10,text:good?"+20":"-10",player:a.i,now});messages.push({x,y:y-U*.13,text:good?"완벽 방어!":"방어 실패!",color:good?"#ffe762":"#ff8090",born:now});a.done=true;continue;}
+      g.save();g.strokeStyle="#ff374f";g.fillStyle="#ff273b44";g.lineWidth=U*.012;g.beginPath();g.arc(x,y,U*(.22-.12*u),0,Math.PI*2);g.fill();g.stroke();g.fillStyle="#ffdb55";g.beginPath();g.arc(x,y-U*.3*(1-u),U*.04,0,Math.PI*2);g.fill();g.restore();label(g,"양팔 X자 가드!",x,H*.22,Math.min(U*.055,W/players*.09),"#ff626e");
     }
     attacks=attacks.filter(a=>!a.done);
     for(const h of halves){h.x+=h.vx*dt;h.y+=h.vy*dt;h.vy+=H*1.1*dt;h.angle+=h.spin*dt;g.save();g.globalAlpha=clamp(1-(now-h.born)/1000,0,1);g.translate(h.x,h.y);g.rotate(h.angle);g.beginPath();g.rect(-h.r,h.side<0?-h.r:0,h.r*2,h.r);g.clip();object(g,{x:0,y:0,r:h.r,kind:h.kind});g.restore();} halves=halves.filter(h=>now-h.born<1000);
