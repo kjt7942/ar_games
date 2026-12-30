@@ -26,6 +26,61 @@ export function beep(freqs, len = .1, type = "triangle", vol = .2) {
   });
 }
 
+// 효과음: 소음과 음을 섞어 그 자리에서 만든다. pan은 소리가 나는 쪽(-1 왼쪽 ~ 1 오른쪽), len은 길이(초)
+let hiss, mixer;
+export function sfx(name, { pan = 0, len = .5, up = 0 } = {}) {
+  if (!ac) return;
+  if (mixer?.context !== ac) {
+    mixer = ac.createDynamicsCompressor(); mixer.threshold.value = -10; mixer.ratio.value = 6; mixer.attack.value = .002; mixer.connect(ac.destination);
+    hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t0 = ac.currentTime + .005, out = ac.createStereoPanner(); out.pan.value = Math.max(-1, Math.min(1, pan)); out.connect(mixer);
+  const line = (param, at, points, long) => points.forEach((v, i) => i ? param.exponentialRampToValueAtTime(v, at + long * i / (points.length - 1)) : param.setValueAtTime(v, at));
+  // from: "noise" 또는 파형 이름, hz: 음 높이 변화, cut: 필터 [종류, 날카로움, ...주파수 변화], swell: 끝으로 갈수록 커짐
+  const add = (from, at, long, vol, { hz = [1], cut = [], swell, buzz } = {}) => {
+    const t = t0 + at, src = from === "noise" ? ac.createBufferSource() : ac.createOscillator(), g = ac.createGain(); let n = src;
+    if (from === "noise") { src.buffer = hiss; src.loop = true; } else { src.type = from; line(src.frequency, t, hz, long); }
+    if (cut.length) { const f = ac.createBiquadFilter(); [f.type, f.Q.value] = cut; line(f.frequency, t, cut.slice(2), long); n = n.connect(f); }
+    if (buzz) { const a = ac.createGain(), o = ac.createOscillator(), d = ac.createGain(); a.gain.value = .6; d.gain.value = .4; o.type = "square"; o.frequency.value = buzz; o.connect(d).connect(a.gain); o.start(t); o.stop(t + long); n = n.connect(a); }
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + (swell ? long * .95 : .006)); if (!swell) g.gain.setValueAtTime(vol, t + long * .25); g.gain.exponentialRampToValueAtTime(.0001, t + long);
+    n.connect(g).connect(out); src.start(t, from === "noise" ? Math.random() * .5 : undefined); src.stop(t + long + .02);
+  };
+  const boom = () => { add("noise", 0, .55, .7, { cut: ["lowpass", 1, 2600, 110] }); add("sine", 0, .5, .7, { hz: [150, 36] }); };
+  ({
+    charge() { add("sawtooth", 0, len, .2, { hz: [70, 420], cut: ["lowpass", 7, 240, 3200], swell: true, buzz: 26 }); add("sine", 0, len, .1, { hz: [320, 1900], swell: true }); },
+    zap() { add("sawtooth", 0, .2, .4, { hz: [3200, 160] }); add("noise", 0, .07, .6, { cut: ["highpass", 1, 2500] }); for (const f of [98, 103, 196]) add("sawtooth", 0, len, .22, { hz: [f * 1.3, f], cut: ["lowpass", 3, 4200, 900], buzz: 55 }); add("noise", 0, len, .3, { cut: ["bandpass", 1.2, 4200, 1300], buzz: 38 }); add("sine", 0, .4, .6, { hz: [170, 42] }); },
+    dodge() { add("noise", 0, .34, 1.5, { cut: ["bandpass", 1, 500, 3200, 900] }); },
+    burn() { boom(); add("noise", .08, .5, .3, { cut: ["bandpass", 2, 5200, 1500], buzz: 31 }); },
+    roll() { add("noise", 0, len, 2.2, { cut: ["lowpass", 2, 130, 320], swell: true, buzz: 9 }); },
+    boom,
+    pop() { add("sine", 0, .16, .6, { hz: [210, 820] }); add("noise", 0, .06, .6, { cut: ["bandpass", 2, 1400, 2600] }); },
+    fuse() { add("noise", 0, .4, .2, { cut: ["highpass", 1, 5200], buzz: 24 }); add("sine", 0, .22, .4, { hz: [240, 95] }); },
+    // 아삭 세 번 베어 문 뒤 "냠" (입 모양이 바뀌는 것처럼 필터를 움직인다)
+    bite() {
+      [[0, 2600], [.05, 1700], [.105, 3300]].forEach(([at, f], i) => { add("noise", at, .045, 2 - i * .3, { cut: ["bandpass", 1.1, f, f * .6] }); add("triangle", at, .04, .5, { hz: [420 - i * 60, 120] }); });
+      const k = 2 ** (Math.min(up, 10) / 12), hz = [210 * k, 330 * k, 200 * k];
+      add("sawtooth", .12, .28, 1.2, { hz, cut: ["bandpass", 4, 320, 900, 300] }); add("sawtooth", .12, .28, .9, { hz, cut: ["bandpass", 6, 2300, 1500, 900] });
+    },
+    star() { [1047, 1319, 1568, 2093, 2637].forEach((f, i) => add("sine", i * .055, .3, .22, { hz: [f] })); },
+    splat() { add("noise", 0, .24, .9, { cut: ["lowpass", 4, 1500, 180] }); add("sine", 0, .18, .5, { hz: [210, 70] }); }
+  })[name]();
+}
+
+// 편하게 섰을 때의 얼굴 높이(m.rest). 숙이거나 앉아도 따라 내려가지 않고, 앞뒤로 움직인 만큼만 어깨너비(w)로 환산해 옮긴다
+export function stand(m, y, w, H, dt) {
+  if (!m.w0) Object.assign(m, { age: 0, y0: y, w0: w, top: y, k: 1, low: 0 });
+  m.age += dt;
+  if (m.age < 1.2) { const a = Math.min(1, dt / m.age); m.y0 += (y - m.y0) * a; m.w0 += (w - m.w0) * a; m.top = m.y0; }   // 시작할 때 선 키
+  m.k += (Math.max(.6, Math.min(1.6, w / m.w0)) - m.k) * Math.min(1, dt * .4);
+  const off = (y - H / 2) / m.k + H / 2 - m.y0, unit = m.w0;
+  m.low = off > unit * .25 ? m.low + dt : 0;
+  if (off < 0) m.y0 += off * Math.min(1, dt * .5);   // 더 높이 서 있으면 바로 올린다
+  else if (m.low > 5) m.y0 = Math.min(m.y0 + off * Math.min(1, dt * .5), m.top + unit * .4);   // 5초 넘게 한 번도 안 일어서면 조금만 내린다
+  else if (!m.low) m.y0 = Math.min(m.y0 + off * Math.min(1, dt * .15), m.top + unit * .4);
+  m.top = Math.min(m.top, m.y0);
+  m.rest = H / 2 + (m.y0 - H / 2) * m.k;
+}
+
 // 외곽선 있는 글자
 export function label(g, s, x, y, size, color = "#fff", align = "center") {
   g.font = `bold ${size}px sans-serif`; g.textAlign = align; g.textBaseline = "middle";
@@ -85,7 +140,7 @@ export function run(game) {
     const bgm = () => soundtrack(ac, "trot", ac.currentTime + .1, 60 / SONGS.trot.bpm, 240);
     reel.show(ac, text, bgm, () => parent.quitGame()).then(ended => {
       if (!ended) return;
-      menu.style.display = "flex"; stage.finish(text, players, game.scene || game.track);
+      menu.style.display = "flex"; stage.finish(text, players, game.scene || game.track); reel.offer($("#keep"));
     });
   }
   quit.onclick = () => parent.quitGame();
@@ -280,6 +335,7 @@ export function soundtrack(audio, track, origin, beat, total) {
       const t = audio.currentTime;
       play(t, "sine", ok ? 660 : 490, .22, .28, ok ? 990 : 110);
     },
+    tap(to) { limiter.connect(to); },   // 녹화에도 노래를 담는다
     stop() { clearInterval(timer); limiter.disconnect(); bus.disconnect(); }
   };
 }

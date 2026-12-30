@@ -85,6 +85,8 @@ h1 canvas{display:block;width:100%}
 .actions>*{width:48%;aspect-ratio:3.13;display:grid;place-items:center;background:url(../img/ar/other.webp) center/100% 100% no-repeat}
 .actions button{background-image:url(../img/ar/retry.webp)}
 .actions span{font-size:6.65em}
+.actions #keep{background-image:url(../img/ar/other.webp);filter:hue-rotate(-75deg)}.actions #keep[hidden]{display:none}.actions #keep span{-webkit-text-stroke-color:#101969;text-shadow:0 .1em #101969}
+.actions:has(#keep:not([hidden])){width:100%;gap:1.6em}.actions:has(#keep:not([hidden]))>*{width:33%}.actions:has(#keep:not([hidden])) span{font-size:4.9em}
 .actions button span{-webkit-text-stroke-color:#9e370b;text-shadow:0 .1em #9e370b}
 .tease{position:absolute;width:auto!important;height:50em;right:-38em;bottom:-3em;pointer-events:none;animation:sky 1.1s ease-in-out infinite alternate}.tease[hidden]{display:none}
 #progress{position:absolute;left:1.8vmin;top:15vmin;font-size:clamp(14px,4.2vmin,28px);background:url(../img/ar/score.webp) center/100% 100% no-repeat;box-sizing:border-box;padding:.44em .9em .54em 2.1em}
@@ -96,6 +98,7 @@ h1 canvas{display:block;width:100%}
  .tally b{font-size:6.2em}.tally strong{font-size:9em}
  .actions{flex-direction:column;align-items:center;gap:2em}
  .actions>*{width:72%}.actions span{font-size:7.4em}
+ .actions:has(#keep:not([hidden])){gap:1.2em}.actions:has(#keep:not([hidden]))>*{width:60%}.actions:has(#keep:not([hidden])) span{font-size:6.2em}
 }
 @media(prefers-reduced-motion:reduce){*,*:before{animation:none!important;transition:none!important}}
 `;
@@ -590,6 +593,7 @@ export const stage = {
           </div>
           <div class="actions">
             <button class="start" id="retry"><span>다시 하기</span></button>
+            <button id="keep" hidden><span>영상 저장</span></button>
             <a href="../"><span>다른 게임</span></a>
           </div>
         </article>

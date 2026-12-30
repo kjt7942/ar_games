@@ -1,5 +1,5 @@
 // 명장면: 게임 중 화면을 작은 사진으로 계속 찍어 두었다가, 끝나면 웃긴 순간만 골라 다시 보여준다.
-// 사진은 이 기기의 메모리에만 있고(저장·전송 없음) 다 보거나 넘기면 바로 버린다.
+// 사진과 영상은 이 기기의 메모리에만 있다. 저장하기를 누를 때만 파일로 남고, 전송하지 않는다.
 const FPS = 12, LONG = 854, BEFORE = 1450, KEEP = 3, SHOW = 5, APART = 3000;
 const calmDown = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -30,7 +30,7 @@ const LOOK = { bomb: "drama", wild: "loop", kick: "loop", up: "loop" };   // 나
 const FACE = { bomb: 1, gold: 1, hit: 1, calm: 1, close: 1 };             // 얼굴을 크게
 const LEGS = { kick: 1, crouch: 1, split: 1, lean: 1 };                     // 온몸을, 나머지는 윗몸을
 
-let game = "", worker, ok = false, frames = [], cuts = [], last = 0, lastStill = 0, busy = false, W = 0, H = 0, alive = null, serial = 0, scale = 1;
+let game = "", worker, video = null, ok = false, frames = [], cuts = [], last = 0, lastStill = 0, busy = false, W = 0, H = 0, alive = null, serial = 0, scale = 1;
 const waiting = new Map();
 
 // 줄이기와 압축은 다른 스레드에서, 캔버스는 다시 쓰며 한다. 앞 사진이 아직이면 이번 것은 건너뛰어 게임을 늦추지 않는다
@@ -87,7 +87,7 @@ function note(kind, score, now, i, delay) {
 
 export const reel = {
   begin(name) {
-    this.stop(); game = name; frames = []; cuts = []; last = lastStill = 0; busy = false; W = H = 0;
+    this.stop(); video = null; game = name; frames = []; cuts = []; last = lastStill = 0; busy = false; W = H = 0;
     try { open(); ok = typeof OffscreenCanvas === "function"; } catch (e) { ok = false; }   // 안 되는 기기에서는 명장면 없이 바로 결과로 간다
   },
   hit({ x, y, big, bomb, now }, seats) {
@@ -129,7 +129,10 @@ export const reel = {
       alive.play();
     });
   },
-  stop() { alive?.close(); alive = null; ok = false; frames = []; cuts = []; }
+  stop() { alive?.close(); alive = null; ok = false; frames = []; cuts = []; },
+  offer(button) {   // 결과 화면의 저장 단추
+    button.hidden = !video; button.querySelector("span").textContent = "영상 저장"; button.onclick = () => { keep(video); button.querySelector("span").textContent = "저장했어요"; };
+  }
 };
 document.addEventListener("visibilitychange", () => { if (document.hidden) alive?.end(true); });
 
@@ -145,6 +148,57 @@ async function pick() {
     said.add(text); used[c.kind] = (used[c.kind] || 0) + 1; out.push({ ...c, blob, seq, text });
   }
   return out.length < 2 ? null : out.sort((a, b) => a.score - b.score);   // 제일 웃긴 것을 마지막에
+}
+
+// ── 영상으로 남기기: 상영 화면을 그대로 캔버스에 옮겨 그리며 소리와 함께 녹화한다 ──
+function keep(blob) {   // 넘기면 이 창이 사라지므로 메인 화면이 내려받는다
+  const top = parent.document, url = parent.URL.createObjectURL(blob), a = top.createElement("a"), d = new Date(), two = n => String(n).padStart(2, "0");
+  a.href = url; a.download = `명장면_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.${blob.type.includes("mp4") ? "mp4" : "webm"}`;
+  top.body.append(a); a.click(); a.remove(); parent.setTimeout(() => parent.URL.revokeObjectURL(url), 60000);
+}
+function tapeOf(ac, box) {
+  const type = window.MediaRecorder && ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(t => MediaRecorder.isTypeSupported(t)), c = document.createElement("canvas");
+  if (!type || !c.captureStream) return null;
+  const k = Math.min(1280 / Math.max(innerWidth, innerHeight), 720 / Math.min(innerWidth, innerHeight)), VW = c.width = Math.round(innerWidth * k / 2) * 2, VH = c.height = Math.round(innerHeight * k / 2) * 2, g = c.getContext("2d"), sound = ac.createMediaStreamDestination(), bits = [];
+  const shade = g.createRadialGradient(VW / 2, VH / 2, 0, VW / 2, VH / 2, Math.hypot(VW, VH) / 2); shade.addColorStop(0, "#fff3"); shade.addColorStop(.45, "#0000"); shade.addColorStop(1, "#0a0f4a99");
+  const px = v => parseFloat(v) || 0, one = v => v === "none" ? 1 : px(v), turn = v => px(v) * Math.PI / 180;
+  function words(el, x, y, align = "center", cs = getComputedStyle(el)) {   // 외곽선 글자. 안의 <b>는 자기 색으로
+    const f = px(cs.fontSize), parts = [...el.childNodes].filter(n => n.textContent).map(n => [n.textContent, n.nodeType === 1 ? getComputedStyle(n).color : cs.color]);
+    g.font = `900 ${f}px ${cs.fontFamily}`; g.letterSpacing = -.03 * f + "px"; g.textAlign = "left"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = px(cs.webkitTextStrokeWidth);
+    const wide = parts.map(p => g.measureText(p[0]).width), all = wide.reduce((a, b) => a + b, 0); let at = x - (align === "center" ? all / 2 : align === "right" ? all : 0);
+    for (const step of [0, 1]) { let u = at; parts.forEach(([s, ink], i) => { if (!step) { g.strokeStyle = cs.webkitTextStrokeColor; if (g.lineWidth) { g.strokeText(s, u, y + f * .09); g.strokeText(s, u, y); } } else { g.fillStyle = ink; g.fillText(s, u, y); } u += wide[i]; }); }
+    g.letterSpacing = "0px";
+  }
+  function photo(el) {
+    const cs = getComputedStyle(el), w = el.offsetWidth, h = el.offsetHeight, pad = px(cs.paddingLeft), pic = el.querySelector("canvas"), pw = w - pad * 2, ph = pw * pic.height / pic.width, y = -h / 2 + px(cs.paddingTop); if (cs.display === "none" || !w || +cs.opacity < .01) return;
+    g.save(); g.translate(px(cs.left), px(cs.top)); g.rotate(turn(cs.rotate)); g.scale(one(cs.scale), one(cs.scale)); g.globalAlpha = +cs.opacity;
+    g.fillStyle = "#060a3a50"; g.beginPath(); g.roundRect(-w / 2 + 2, -h / 2 + 10, w, h, 8); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 6); g.fill();
+    g.drawImage(pic, -pw / 2, y, pw, ph);
+    const lit = el.querySelector(".flash"), mark = el.querySelector(".tape"), cap = el.querySelector(".cap"), name = el.querySelector("p");
+    if (lit) { const a = +getComputedStyle(lit).opacity; if (a > .01) { g.save(); g.globalAlpha *= a; g.fillStyle = "#fff"; g.fillRect(-pw / 2, y, pw, ph); g.restore(); } }
+    if (mark && !mark.hidden) { const f = px(getComputedStyle(mark).fontSize), x = -w / 2 + f * 1.1, m = -h / 2 + f * 1.6; g.fillStyle = "#fff"; g.beginPath(); g.arc(x + f * .31, m, f * .41, 0, 7); g.fill(); g.fillStyle = "#ff3b4e"; g.beginPath(); g.arc(x + f * .31, m, f * .31, 0, 7); g.fill(); words(mark, x + f * .97, m, "left"); }
+    if (cap) { const s = getComputedStyle(cap), f = px(s.fontSize); if (+s.opacity > .01) { g.save(); g.globalAlpha *= +s.opacity; g.translate(0, h / 2 - px(cs.borderBottomWidth) + f * .145); g.rotate(turn(s.rotate)); g.scale(one(s.scale), one(s.scale)); words(cap, 0, 0, "center", s); g.restore(); } }
+    if (name) { const s = getComputedStyle(name), f = px(s.fontSize); if (px(s.height) > f * .8) { g.fillStyle = s.color; g.font = `900 ${f}px ${s.fontFamily}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(name.textContent, 0, y + ph + px(s.height) / 2); } }
+    g.restore();
+  }
+  let live = true, tape;
+  function frame() {
+    if (!live) return; requestAnimationFrame(frame);
+    const cs = getComputedStyle(box), spin = turn(getComputedStyle(box.querySelector(".rays")).rotate), r = Math.hypot(VW, VH);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = cs.getPropertyValue("--b"); g.fillRect(0, 0, VW, VH); g.fillStyle = cs.getPropertyValue("--a"); g.beginPath();
+    for (let i = 0; i < 20; i++) { const a = spin + i * Math.PI / 10; g.moveTo(VW / 2, VH / 2); g.lineTo(VW / 2 + Math.cos(a) * r, VH / 2 + Math.sin(a) * r); g.lineTo(VW / 2 + Math.cos(a + Math.PI / 20) * r, VH / 2 + Math.sin(a + Math.PI / 20) * r); }
+    g.fill(); g.fillStyle = shade; g.fillRect(0, 0, VW, VH); g.scale(k, k);
+    for (const [el, align] of [[box.querySelector("h2"), "center"], [box.querySelector(".points"), "right"]]) { const q = el.getBoundingClientRect(); words(el, align === "right" ? q.right : innerWidth / 2, (q.top + q.bottom) / 2, align); }
+    box.querySelectorAll(".photo").forEach(photo);
+  }
+  frame();
+  tape = new MediaRecorder(new MediaStream([...c.captureStream(30).getVideoTracks(), ...sound.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 5e6 });
+  tape.ondataavailable = e => bits.push(e.data); tape.start(1000);
+  return {
+    sound,
+    // 다 담길 때까지 잠깐 기다린다. 막히면 영상 없이 넘어간다
+    finish: () => { live = false; if (tape.state === "inactive") return Promise.resolve(null); const end = new Promise(r => tape.onstop = () => r(bits.length ? new Blob(bits, { type }) : null)); tape.stop(); return Promise.race([end, wait(2000)]).then(b => b || null); }
+  };
 }
 
 // ── 상영 ──
@@ -178,17 +232,19 @@ const css = `
 #reel.album .print p{height:1.9em}
 #skip{position:absolute;right:max(3em,env(safe-area-inset-right));bottom:max(3em,env(safe-area-inset-bottom));z-index:3;width:31em;aspect-ratio:3.13;background:url(../img/ar/other.webp) center/100% 100% no-repeat;color:#fff}
 #skip span{font-size:5em}
-#skip:focus-visible{outline:.5em solid #fff}
+#save{position:absolute;left:max(3em,env(safe-area-inset-left));bottom:max(3em,env(safe-area-inset-bottom));z-index:3;width:31em;aspect-ratio:3.13;background:url(../img/ar/retry.webp) center/100% 100% no-repeat;color:#fff;font-weight:900;paint-order:stroke fill;-webkit-text-stroke:.2em #9e370b;letter-spacing:-.03em;white-space:nowrap;line-height:1.15}
+#save span{font-size:5em}#save:disabled{filter:saturate(.5);opacity:1}#save:disabled span{font-size:3.7em}
+:is(#skip,#save):focus-visible{outline:.5em solid #fff}
 `;
 const wait = ms => new Promise(r => setTimeout(r, ms)), ease = u => 1 - (1 - clamp(u)) ** 3, back = u => { u = clamp(u) - 1; return 1 + 2.4 * u ** 3 + 1.4 * u ** 2; };
 
 function theater(ac, result, music, list, done) {
-  let over = false, sound = null; const quiet = calmDown.matches, prints = [];
+  let over = false, sound = null, rec = null, wanted = false; const quiet = calmDown.matches, prints = [];
   if (!document.querySelector("#reelCss")) document.head.insertAdjacentHTML("beforeend", `<style id="reelCss">${css}</style>`);
   document.body.insertAdjacentHTML("beforeend", `<section id="reel" aria-label="명장면 다시 보기"><div class="rays"></div>
     <h2>오늘의 <b>명장면</b></h2><div class="points"></div>
     <figure class="photo off" id="stagePhoto"><canvas></canvas><div class="flash"></div><div class="tape">다시 보기</div><figcaption class="cap"></figcaption></figure>
-    <button id="skip"><span>넘기기</span></button></section>`);
+    <button id="save" class="film" hidden><span>저장하기</span></button><button id="skip"><span>넘기기</span></button></section>`);
   const box = document.querySelector("#reel"), $ = s => box.querySelector(s), photo = $("#stagePhoto"), c = photo.querySelector("canvas"), g = c.getContext("2d"), cap = $(".cap"), tape = $(".tape"), flash = $(".flash");
   $(".points").append(result.title + " "); $(".points").append(Object.assign(document.createElement("b"), { textContent: result.points }));
   c.width = W; c.height = H;
@@ -217,7 +273,7 @@ function theater(ac, result, music, list, done) {
       const b = ac.createBuffer(1, Math.ceil(ac.sampleRate * len), ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       const q = ac.createBiquadFilter(); q.type = "highpass"; q.frequency.value = f0; s = ac.createBufferSource(); s.buffer = b; s.connect(q).connect(e);
     }
-    e.gain.setValueAtTime(vol, t); e.gain.exponentialRampToValueAtTime(.001, t + len); e.connect(ac.destination); s.start(t); s.stop(t + len);
+    e.gain.setValueAtTime(vol, t); e.gain.exponentialRampToValueAtTime(.001, t + len); e.connect(ac.destination); if (rec) e.connect(rec.sound); s.start(t); s.stop(t + len);
   };
   const click = () => { voice(null, 2500, 0, .035, .5); voice(null, 1600, 0, .06, .4, .075); }, thud = () => { voice("sine", 150, 38, .42, .8); voice(null, 300, 0, .12, .25); }, pop = () => voice("triangle", 420, 1150, .13, .3), whoosh = () => voice(null, 900, 0, .22, .14);
   const fire = (el, name) => { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); };
@@ -278,6 +334,7 @@ function theater(ac, result, music, list, done) {
     async play() {
       try {
         sound = music();
+        try { rec = tapeOf(ac, box); if (rec) { sound.tap(rec.sound); $("#save").hidden = false; } } catch (e) { rec = null; console.error("명장면 녹화 실패", e); }   // 녹화가 안 되는 기기에서도 상영은 한다
         let next = develop(list[0]); await wait(quiet ? 200 : 700);
         for (let i = 0; i < list.length && !over; i++) { const film = await next; next = list[i + 1] && develop(list[i + 1]); if (!over) await scene(list[i], film); }
         if (over) return;
@@ -286,9 +343,15 @@ function theater(ac, result, music, list, done) {
       } catch (e) { console.error("명장면 상영 실패", e); }
       self.end(true);
     },
-    end(finished) { if (over) return; self.close(); done(finished); },
-    close() { over = true; sound?.stop(); sound = null; removeEventListener("resize", layout); box.remove(); }
+    // 다 보면 결과 화면에서도 저장할 수 있게 남겨 두고, 넘기면 저장하기를 눌렀을 때만 거기까지 저장한다
+    async end(finished) {
+      if (over) return; over = true;
+      if (rec && (finished || wanted) && !document.hidden) { const film = rec; rec = null; $("#skip").disabled = true; const b = await film.finish(); if (!box.isConnected) return; video = wanted ? null : b; if (wanted && b) keep(b); }
+      self.close(); done(finished);
+    },
+    close() { over = true; rec?.finish(); rec = null; sound?.stop(); sound = null; removeEventListener("resize", layout); box.remove(); }
   };
   $("#skip").onclick = () => self.end(false);
+  $("#save").onclick = () => { wanted = true; $("#save").disabled = true; $("#save span").textContent = "끝나면 저장돼요"; };
   return self;
 }

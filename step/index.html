@@ -4,14 +4,14 @@
 <script type="module">
 import { run, beep, label, versus, reduced, soundtrack } from "../motionkit.js";
 import { pickSong } from "../songs.js";
-import { picture, scoreboard, lettering, fx } from "../motionart.js";
+import { scoreboard, lettering, fx } from "../motionart.js";
 const TOTAL = 128;                        // 128박 = 노래에 따라 56~71초
 const EARLY = .15, PERFECT = .2, LATE = .4; // 박자 앞뒤로 봐주는 폭(초). TV 화면이 늦게 보이는 만큼 뒤를 넉넉히
 const K = .3, SPEED = 1.9;                // 원근 세기, 1박에 다가오는 거리
 // 발 분홍(왼)·파랑(오른), 손 연두(왼)·빨강(오른): [윗면, 앞면, 옆면, 불꽃색]
 const INK = { FL: ["#ff4fd0", "#c01fa0", "#7d0f68", "pink"], FR: ["#35b6ff", "#1479d6", "#0a4a90", "blue"], HL: ["#c8f53a", "#8dc41a", "#567d08", "lime"], HR: ["#ff4a55", "#d01f35", "#85101f", "red"] };
 const HX = { HL: -1.02, HR: 1.02 }, DARK = "#1a1230", FOOT = { FL: [27, 25, 23], FR: [28, 26, 24] }, WRIST = { HL: 15, HR: 16 };
-const perfect = lettering("perfect"), friends = [["crab", -2.75], ["kko-proud", 2.75]].map(([n, x]) => ({ draw: picture(n), x, tall: n === "crab" ? 120 : 210 }));
+const perfect = lettering("perfect");
 let n, notes, men, music, audio, origin, W, H, still, song, BEAT;   // BEAT = 한 박의 길이(초)
 
 // ── 안무: 발은 늘 지금 서 있는 칸이 아닌 곳으로, 왼발이 오른발보다 왼쪽에 오게. 같은 손은 두 박 넘게 띄운다 ──
@@ -47,7 +47,7 @@ function choreograph() {
 }
 
 // ── 원근: X = 칸(-2~2), Y = 바닥에서 높이(px), Z = 남은 거리. at = 그 사람 화면의 가운데와 칸 너비 ──
-const ground = () => [H * .33, H * .517];
+const ground = () => [H * .44, H * .407];
 function P(at, X, Y, Z) { const s = 1 / (1 + Z * K), [hy, gy] = ground(); return [at.x + X * at.L * s, hy + (gy - Y) * s, s]; }
 const poly = (g, ink, ...p) => { g.fillStyle = ink; g.beginPath(); p.forEach(q => g.lineTo(q[0], q[1])); g.closePath(); g.fill(); };
 const handY = () => H * .56;   // 주먹이 떠 있는 높이
@@ -55,7 +55,7 @@ function box(g, at, X, Y, Z, w, h, d, [top, front, side]) {
   const a = w / 2, z0 = Z - d / 2, z1 = Z + d / 2, s = X > 0 ? -a : a, c = [P(at, X - a, Y + h, z0), P(at, X + a, Y + h, z0), P(at, X + a, Y + h, z1), P(at, X - a, Y + h, z1)];
   if (Math.abs(X) > .1) poly(g, side, P(at, X + s, Y, z0), P(at, X + s, Y + h, z0), P(at, X + s, Y + h, z1), P(at, X + s, Y, z1));
   poly(g, top, ...c); poly(g, front, P(at, X - a, Y, z0), P(at, X + a, Y, z0), c[1], c[0]);
-  g.strokeStyle = "#ffffffc0"; g.lineWidth = Math.max(1, 3 * c[0][2] * at.k); g.beginPath(); c.forEach(q => g.lineTo(q[0], q[1])); g.closePath(); g.stroke();
+  g.strokeStyle = "#ffffffc0"; g.lineWidth = Math.max(1.5, 6 * c[0][2] * at.k); g.beginPath(); c.forEach(q => g.lineTo(q[0], q[1])); g.closePath(); g.stroke();
 }
 const TOES = [[0, .16, .1, .17], [.03, -.08, .13, .2], [-.1, -.36, .052, .09], [-.01, -.38, .043, .073], [.07, -.36, .038, .065], [.135, -.31, .033, .056], [.185, -.24, .029, .05]];
 function print(g, at, X, Y, Z, left) {   // 발판 위에 눕힌 발자국
@@ -77,21 +77,22 @@ function tile(g, at, x, ink, face, side) {   // 칸 하나의 입체 테두리
   for (const x0 of [X - .45, X + .38]) { const x1 = x0 + .07, xx = X < 0 ? x1 : x0; poly(g, side, P(at, xx, 0, -.46), P(at, xx, h, -.46), P(at, xx, h, .46), P(at, xx, 0, .46)); poly(g, ink, P(at, x0, h, -.46), P(at, x1, h, -.46), P(at, x1, h, .46), P(at, x0, h, .46)); }
   bar(-.46, -.36);
 }
+const lane4 = (g, at, a, b, ink) => poly(g, ink, P(at, a, 0, 14), P(at, b, 0, 14), P(at, b, 0, -1.2), P(at, a, 0, -1.2));   // 바닥에 깔린 세로 띠
 // 움직이지 않는 길과 칸은 화면 크기가 바뀔 때만 한 번 그려 둔다
 function floor() {
   return paint(W, H, g => {
-    const [hy] = ground(), l = g.createLinearGradient(0, hy, 0, H); l.addColorStop(0, "#2fe0ff00"); l.addColorStop(.3, "#3a6bff70"); l.addColorStop(1, "#5a35e0b0");
-    for (const { at } of men) {
-      poly(g, l, P(at, -2.2, 0, 30), P(at, 2.2, 0, 30), P(at, 2.2, 0, -1.4), P(at, -2.2, 0, -1.4));
-      for (const x of [-2.2, -1, 0, 1, 2.2]) poly(g, Math.abs(x) > 2 ? "#7df6ff" : "#ffffff70", P(at, x - .02, 0, 30), P(at, x + .02, 0, 30), P(at, x + .02, 0, -1.4), P(at, x - .02, 0, -1.4));
-      g.shadowColor = "#58f06a"; g.shadowBlur = 12 * at.k; for (const x of [0, 3, 1, 2]) tile(g, at, x, "#58f06a", "#25b83c", "#1c9a30"); g.shadowBlur = 0;
+    const [hy] = ground(), fade = (a, ink) => { const l = g.createLinearGradient(0, hy, 0, H * .8); l.addColorStop(.08, ink + "00"); l.addColorStop(.45, ink + a); l.addColorStop(1, ink + a); return l; };
+    for (const { at } of men) {   // 이웃한 칸은 어둡기를 달리하고, 경계는 검은 테를 두른 굵은 흰 선으로 어떤 방에서도 또렷하게
+      for (let x = 0; x < 4; x++) lane4(g, at, x - 2, x - 1, x % 2 ? fade("70", "#0a1030") : fade("c0", "#0a1030"));
+      for (const [w, ink] of [[.05, fade("ff", "#0a1030")], [.028, fade("ff", "#ffffff")]]) for (let x = -2; x <= 2; x++) lane4(g, at, x - w, x + w, ink);
     }
   });
 }
+const pads = () => paint(W, H, g => { for (const { at } of men) for (const x of [0, 3, 1, 2]) tile(g, at, x, "#ffffff", "#b9c4e6", "#8f9cc8"); });
 function layout(w, h) {
   W = w; H = h;
   men.forEach((m, i) => { const L = Math.min(W / n * (n === 1 ? .166 : .205), H * .295); m.at = { x: (i + .5) * W / n, L, k: L / 212 }; });
-  still = floor();
+  still = [floor(), pads()];
 }
 
 // ── 몸 재기: 손발 위치를 몸 크기로 나눠 칸으로 바꾼다. 멀리 서도, 아이도 같은 걸음으로 닿는다 ──
@@ -148,15 +149,15 @@ function judge(m, i, now) {   // m.beat = 카메라에 찍힌 순간의 박자
 function stance(b) { let l = 1, r = 2; for (const o of notes) { if (o.b > b) break; if (o.k === "FL") l = o.x; if (o.k === "FR") r = o.x; } return [l, r]; }
 
 function note(g, at, o, z) {
-  const c = INK[o.k], a = Math.min(1, (17 - z) / 3); g.globalAlpha = a;
-  if (o.k[0] === "H") { const X = HX[o.k], s = at.k; box(g, at, X, handY() - 70 * s, z, .66, 140 * s, .34, c); const q = P(at, X, handY(), z - .17); fist(g, q[0], q[1], 124 * s * q[2], o.k === "HL" ? -1 : 1); }
-  else { const X = o.x - 1.5; box(g, at, X, 4 * at.k, z, .82, 30 * at.k, .78, c); print(g, at, X, 35 * at.k, z, o.k === "FL"); }
+  const c = INK[o.k], a = Math.min(1, (13 - z) / 3); g.globalAlpha = a;
+  const X = o.x - 1.5; box(g, at, X, 4 * at.k, z, .82, 30 * at.k, .78, c); print(g, at, X, 35 * at.k, z, o.k === "FL");
   g.globalAlpha = 1;
 }
 function ring(g, m, k, pos, now) {   // 손을 뻗을 네모. 박자가 다가오면 바깥 테두리가 줄어들어 맞물린다
   const at = m.at, [x, y] = P(at, HX[k], handY(), 0), r = 74 * at.k, lit = Math.max(0, 1 - (now - (m.flash[k]?.t ?? -1e4)) / 300), o = notes.find(o => o.k === k && o.b > pos && o.b < pos + 1.5), sq = s => { g.beginPath(); g.roundRect(x - r * s, y - r * s, r * 2 * s, r * 2 * s, 24 * at.k * s); };
   sq(1); g.globalAlpha = .22 + .5 * lit; g.fillStyle = INK[k][0]; g.fill(); g.globalAlpha = 1;
   g.lineWidth = 11 * at.k; g.strokeStyle = lit ? "#fff27a" : INK[k][0]; g.stroke(); g.lineWidth = 3 * at.k; g.strokeStyle = "#fff"; g.stroke();
+  if (o) fist(g, x, y, r * 1.5, k === "HL" ? -1 : 1);   // 뻗을 때가 되면 주먹이 나타난다. 길 위로는 발판만 다닌다
   if (o && !reduced.matches) { const u = (o.b - pos) / 1.5; sq(1 + u); g.globalAlpha = .85 * (1 - u); g.lineWidth = 6 * at.k; g.stroke(); g.globalAlpha = 1; }
 }
 function markers(g, m) {   // 지금 내 손발이 있는 곳
@@ -185,7 +186,7 @@ run({
   stop() { music?.stop(); music = null; },
   draw(g, w, h, slots, now, dt, lag) {
     if (w !== W || h !== H) layout(w, h);
-    const pos = (audio.currentTime - origin) / BEAT, U = Math.min(W, H), lane = W / n, thump = reduced.matches ? 0 : Math.max(0, 1 - (pos - Math.floor(pos)) * 3);
+    const pos = (audio.currentTime - origin) / BEAT, U = Math.min(W, H), lane = W / n;
     if (pos > TOTAL + .5) {
       const best = Math.max(...men.map(m => m.hits)) / notes.length;
       return { ...versus(men.map(m => m.score)), stars: best >= .75 ? 3 : best >= .45 ? 2 : 1 };
@@ -197,24 +198,25 @@ run({
       judge(m, i, now);
       for (const [o, late] of m.ok) if (!m.done.has(o) && pos >= o.b) hit(m, i, o, late, now);   // 조금 일찍 밟아도 터지는 것은 박자에 맞춰
     });
-    g.drawImage(still, 0, 0);
-    if (n === 1) for (const f of friends) {   // 길가의 친구들이 박자마다 통통
-      const [x, y, s] = P(men[0].at, f.x, 0, 1.3), t = f.tall * s * H / 720, hop = reduced.matches ? 0 : Math.abs(Math.sin(Math.PI * pos)) * t * .12;
-      fx.shadow(g, x, y, t * .4, t * .1, .5); g.save(); g.translate(x, y - hop); g.scale(f.x > 0 ? -1 : 1, 1 - .12 * thump); f.draw(g, 0, -t / 2, 0, t); g.restore();
-    }
+    g.drawImage(still[0], 0, 0);
     men.forEach((m, i) => {
-      const at = m.at, cx = at.x, ahead = notes.filter(o => o.b > pos && (o.b - pos) * SPEED < 17).reverse(), near = o => (o.b - pos) * SPEED <= .5;
+      const at = m.at, cx = at.x, ahead = notes.filter(o => o.k[0] === "F" && o.b > pos && (o.b - pos) * SPEED < 13).reverse(), near = o => (o.b - pos) * SPEED <= .5;
       g.save(); g.beginPath(); g.rect(i * lane, 0, lane, H); g.clip();
+      for (let x = 0; x < 4; x++) {   // 다음에 밟을 칸은 길 전체가 그 발의 색으로 켜진다
+        const o = notes.find(o => o.x === x && o.b > pos && o.b < pos + 3); if (!o) continue;
+        const l = g.createLinearGradient(0, ground()[0], 0, H * .8), ink = INK[o.k][0]; l.addColorStop(.08, ink + "00"); l.addColorStop(1, ink);
+        g.globalAlpha = .75 * (1 - (o.b - pos) / 3) + .1; lane4(g, at, x - 1.95, x - 1.05, l); g.globalAlpha = 1;
+      }
+      g.drawImage(still[1], 0, 0);
       for (const o of ahead) if (!near(o)) note(g, at, o, (o.b - pos) * SPEED);
       for (let x = 0; x < 4; x++) {
         const f = m.flash[x], lit = f ? 1 - (now - f.t) / 300 : 0, soon = notes.find(o => o.x === x && o.b > pos && o.b < pos + 1), X = x - 1.5, z = .4;
         if (lit <= 0 && !soon) continue;
-        g.globalAlpha = lit > 0 ? lit * .8 : (1 - soon.b + pos) * .35; poly(g, lit > 0 ? INK[f.k][0] : "#fff", P(at, X - .42, 2, -z), P(at, X + .42, 2, -z), P(at, X + .42, 2, z), P(at, X - .42, 2, z));
-        if (lit > 0) { g.globalAlpha = lit; tile(g, at, x, "#fff27a", "#ffc21a", "#e8a90c"); } g.globalAlpha = 1;
+        g.globalAlpha = lit > 0 ? lit * .8 : (1 - soon.b + pos) * .8; poly(g, INK[lit > 0 ? f.k : soon.k][0], P(at, X - .42, 2, -z), P(at, X + .42, 2, -z), P(at, X + .42, 2, z), P(at, X - .42, 2, z));
+        if (lit > 0) { g.globalAlpha = lit; tile(g, at, x, "#fff27a", "#ffc21a", "#e8a90c"); } else { g.globalAlpha = 1; tile(g, at, x, ...INK[soon.k]); } g.globalAlpha = 1;
       }
-      for (const o of ahead) if (near(o) && o.k[0] === "F") note(g, at, o, (o.b - pos) * SPEED);
+      for (const o of ahead) if (near(o)) note(g, at, o, (o.b - pos) * SPEED);
       ring(g, m, "HL", pos, now); ring(g, m, "HR", pos, now); markers(g, m);
-      for (const o of ahead) if (near(o) && o.k[0] === "H") note(g, at, o, (o.b - pos) * SPEED);
       g.restore();
       const z = Math.min(U * .075, lane * .075);
       if (!m.on || m.low) label(g, m.on ? "발끝까지 보이게 뒤로 가주세요" : "화면 안으로 들어와 주세요", cx, H * .52, z * .9, "#ffe83d");

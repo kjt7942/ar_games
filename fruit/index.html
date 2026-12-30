@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="../img/ar/tab-fruit.webp"><title>과일 분수</title></head><body>
 <script type="module">
-import { run, beep, label, versus, reduced } from "../motionkit.js";
+import { run, beep, sfx, stand, label, versus, reduced } from "../motionkit.js";
 import { picture, scoreboard, sheet, lettering, fx } from "../motionart.js";
 const TIME = 40, WARN = .5, GAP = .3, FRUIT = ["apple", "orange", "grapes", "berry", "banana", "peach"], BOMB = "r3d/bomb";
 let n, t0, items, next, score, combo, pops, face, flying, splats, kick, spot;
@@ -77,19 +77,19 @@ run({
       if (!p) { if (face[i]) face[i].on = false; return; }
       const sh = Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), y = (p[9].y + p[10].y) / 2 - sh * .06, old = face[i];
       const w = Math.max(Math.hypot(p[7].x - p[8].x, p[7].y - p[8].y) * 1.1, sh * .55, S * .75);
-      // rest = 편하게 섰을 때의 얼굴 높이. 잠깐 숙이거나 뛰어도 과일 높이가 따라 움직이지 않게 천천히 바뀐다
-      face[i] = { on: true, x: (p[9].x + p[10].x) / 2, y, w, rest: old ? old.rest + (y - old.rest) * Math.min(1, dt * .5) : y, a: Math.atan2(p[7].y - p[8].y, p[7].x - p[8].x), look: 0 };
+      face[i] = { ...old, on: true, x: (p[9].x + p[10].x) / 2, y, w, a: Math.atan2(p[7].y - p[8].y, p[7].x - p[8].x), look: 0 };
+      stand(face[i], y, sh, H, dt);
       if (Math.abs(face[i].a) > .7) face[i].a = 0;
     });
     if (now > next) { next = now + 1300 - el * 9; launch(W, H, S, el, now); }
     for (const o of items) {
       const a = (now - o.t) / 1000, f = face[o.i]; if (a < 0) continue;
-      if (!o.shot) { o.shot = true; kick[o.x0] = now; beep(o.kind === BOMB ? [130, 100] : [330, 520], .05, "sine", .16); }
+      if (!o.shot) { o.shot = true; kick[o.x0] = now; if (!o.i) sfx(o.kind === BOMB ? "fuse" : "pop", { pan: n > 1 ? 0 : o.x0 / W * 1.4 - .7 }); }
       Object.assign(o, at(o, a, H)); o.a = a;
       if (f?.on && a > o.T * .45 && Math.hypot(o.x - f.x, o.y - f.y - f.w * .1) < f.w * .55 + S * (o.kind === BOMB ? .22 : .5)) {
         o.dead = true; let d; const bomb = o.kind === BOMB, i = o.i;
-        if (bomb) { d = -3; combo[i] = 0; beep([160, 90], .15, "sawtooth"); }
-        else { combo[i]++; d = (o.kind === "star" ? 5 : 1) * (combo[i] >= 5 ? 2 : 1); beep(o.kind === "star" ? [880, 1175, 1568] : 600 + Math.min(combo[i], 10) * 50, .07); }
+        if (bomb) { d = -3; combo[i] = 0; sfx("boom", { pan: f.x / W * 1.4 - .7 }); }
+        else { combo[i]++; d = (o.kind === "star" ? 5 : 1) * (combo[i] >= 5 ? 2 : 1); sfx("bite", { pan: f.x / W * 1.4 - .7, up: combo[i] - 1 }); if (o.kind === "star") sfx("star"); }
         score[i] = Math.max(0, score[i] + d);
         const color = JUICE[o.kind], full = !bomb && combo[i] % 5 === 0;
         pops.push({ i, combo: combo[i], bomb, star: o.kind === "star", color, x: f.x, y: f.y, t: now });
@@ -99,7 +99,7 @@ run({
         }
         fx.hit({ x: f.x, y: f.y, W, H, r: S * .62, color, big: o.kind === "star" || full, bomb, now });
         fx.score({ x: f.x, y: f.y - f.w, W, H, R: S * .62, d, text: (bomb ? "" : "냠! +") + d, player: i, color, now });
-      } else if (a > o.T && o.y > H * .97) { o.dead = true; if (o.kind !== BOMB) { combo[o.i] = 0; splats.push({ x: o.x, color: JUICE[o.kind], t: now }); } }
+      } else if (a > o.T && o.y > H * .97) { o.dead = true; if (o.kind !== BOMB) { combo[o.i] = 0; sfx("splat", { pan: o.x / W * 1.4 - .7 }); splats.push({ x: o.x, color: JUICE[o.kind], t: now }); } }
     }
     items = items.filter(o => !o.dead); pops = pops.filter(p => now - p.t < 1100);
     if (n === 2) { g.fillStyle = "#fff8"; g.fillRect(W / 2 - 2, 0, 4, H); }
