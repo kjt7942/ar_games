@@ -2,19 +2,24 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="../img/ar/tab-laser.webp"><title>손바닥 광선 (시험판)</title></head><body>
 <script type="module">
-// 시험판: 두 손으로 따로 겨누는 재미와, 두 손을 모아 쏘는 초대형 광선이 되는지 확인한다
+// 시험판: 겨눠서 고정한 뒤 팔을 쭉 뻗어 쏘는 동작을 카메라가 잘 알아보는지 확인한다
 import { run, beep, sfx, label, reduced } from "../motionkit.js";
 import { scoreboard, fx } from "../motionart.js";
 import { tracker } from "../clay/aim.js";
-// 손맛을 맞추는 값. CHARGE: 겨눈 채 충전하는 시간(초), FULL: 초대형 광선까지 필요한 격파 수, JOIN: 두 손을 모은 것으로 보는 손목 사이(어깨너비 배수), MEGA: 초대형 광선 시간(초)
-const TIME = 60, CHARGE = .45, FULL = 8, JOIN = .65, MEGA = 2.2, LIFE = 5.5, TOGETHER = 800, REACH = { x: 2.6, y: 2.2 }, WARM = 12;
+// 손맛을 맞추는 값. CHARGE: 겨눠서 고정하기까지(초), KEEP: 벗어나도 고정이 남는 시간(초), PUSH: 뻗은 것으로 보는 팔 펴짐의 변화(작을수록 잘 쏘아지고 잘못 쏘기도 쉽다), FULL: 초대형 광선까지 필요한 격파 수, JOIN: 두 손을 모은 것으로 보는 손목 사이(어깨너비 배수), MEGA: 초대형 광선 시간(초)
+const TIME = 60, CHARGE = .3, KEEP = 1.2, PUSH = .24, FULL = 6, JOIN = .65, MEGA = 2.2, LIFE = 7, TOGETHER = 800, REACH = { x: 2.6, y: 2.2 }, WARM = 12;
 // 처음엔 하나씩, 다음엔 양쪽에서 동시에, 팔을 쉬는 시간을 두고 더 작고 빠르게
-const WAVES = [{ at: 0, n: 1, r: .12, gap: 2, name: "겨누면 발사!" }, { at: 14, n: 2, r: .11, gap: 3.2, name: "두 손으로 동시에!" }, { at: 30, n: 0, name: "팔 내리고 쉬기" }, { at: 35, n: 2, r: .092, gap: 2.7, name: "마지막 공격!" }];
+const WAVES = [{ at: 0, n: 1, r: .12, gap: 2.8, name: "겨누고 쭉!" }, { at: 14, n: 2, r: .11, gap: 4.2, name: "두 손으로 동시에!" }, { at: 30, n: 0, name: "팔 내리고 쉬기" }, { at: 35, n: 2, r: .092, gap: 3.6, name: "마지막 공격!" }];
 const TINT = ["#4ceeff", "#ffb02e"], GLOW = ["blue", "gold"];
-let begun, t0, drones, bits, beams, words, score, killed, came, pairs, gauge, join, mega, next, wave, body, hands, lastP, warm, flip;
+let begun, t0, drones, bits, beams, words, score, killed, came, pairs, gauge, join, mega, locks, shots, next, wave, body, hands, lastP, warm, flip;
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const say = (text, x, y, now, color = "#ffe83d", size = 1) => words.push({ text, x, y, color, size, t: now });
 
+// 팔이 펴진 정도: 어깨에서 손목까지의 거리(어깨너비 배수)에 팔꿈치가 펴진 비율을 더한다. 정면으로 뻗으면 화면에서는 길이가 거의 안 변해 깊이도 함께 본다
+function stretch(p, i) {
+  const d = (a, b) => Math.hypot(p[a].rx - p[b].rx, p[a].ry - p[b].ry, (p[a].rz || 0) - (p[b].rz || 0)), [s, e, w] = [11 + i, 13 + i, 15 + i], reach = d(s, w);
+  return reach / body.u + reach / Math.max(1, d(s, e) + d(e, w));
+}
 // 어깨를 기준으로 두 손의 위치를 각각 화면 전체에 펼친다. 왼손은 왼쪽, 오른손은 오른쪽이 편하게 가운데를 옮겨 둔다
 function track(p, W, H, now, dt) {
   if (p) {
@@ -25,10 +30,10 @@ function track(p, W, H, now, dt) {
     const w = 15 + i, up = p && p[w].v > .4 && p[w].y < body.my + body.u * 1.35;
     if (up) {
       h.seen = now; h.x = (p[w].x + p[w + 4].x) / 2; h.y = (p[w].y + p[w + 4].y) / 2;
-      if (p !== lastP) { let x = 0, y = 0; for (const [j, m] of [[0, 2], [2, 1], [4, 1], [6, 1]]) { x += p[w + j].rx * m / 5; y += p[w + j].ry * m / 5; } h.path.see({ x: (x - body.mx) / body.u, y: (y - body.my) / body.u }, now / 1000); }
+      if (p !== lastP) { const was = h.arm.at(-1), k = was ? 1 - Math.exp((was.t - now) / 60) : 1, v = stretch(p, i); h.arm.push({ t: now, v: was ? was.v + (v - was.v) * k : v }); while (now - h.arm[0].t > 700) h.arm.shift(); let x = 0, y = 0; for (const [j, m] of [[0, 2], [2, 1], [4, 1], [6, 1]]) { x += p[w + j].rx * m / 5; y += p[w + j].ry * m / 5; } h.path.see({ x: (x - body.mx) / body.u, y: (y - body.my) / body.u }, now / 1000); }
       const q = h.path.at(now / 1000), to = q && { x: clamp(.5 + (q.x - (i ? .4 : -.4)) / REACH.x, 0, 1) * W, y: clamp(.5 + q.y / REACH.y, 0, 1) * H }, s = 1 - Math.exp(-dt / .025);
       if (to) h.aim = h.aim ? { x: h.aim.x + (to.x - h.aim.x) * s, y: h.aim.y + (to.y - h.aim.y) * s } : to;
-    } else if (now - h.seen > 300) { h.aim = null; h.path.clear(); }   // 잠깐 놓친 것은 그 자리에서 기다린다
+    } else if (now - h.seen > 300) { h.aim = h.lock = h.on = null; h.hold = 0; h.arm = []; h.path.clear(); }   // 잠깐 놓친 것은 그 자리에서 기다린다
     h.kick *= Math.exp(-dt * 8);
   });
   lastP = p;
@@ -43,7 +48,7 @@ function spawn(W, H, U, now, w) {
   }
   beep(w.n > 1 ? [330, 440] : [330], .07, "square", .08);
 }
-const add = (W, H, r, now, x, y, from, pair) => { came++; drones.push({ hx: x * W, hy: y * H, from: from * W, r, t: now, pair, sway: rnd(0, 6), pace: rnd(.9, 1.3), charge: 0, x: from * W, y: y * H, look: 0 }); };
+const add = (W, H, r, now, x, y, from, pair) => { came++; drones.push({ hx: x * W, hy: y * H, from: from * W, r, t: now, pair, sway: rnd(0, 6), pace: rnd(.9, 1.3), x: from * W, y: y * H }); };
 function burst(b, i, d, W, H, now, big) {
   b.gone = true; killed++; score += d;
   for (let k = 0; k < 9; k++) { const a = k / 9 * 6.28 + rnd(-.3, .3), v = b.r * rnd(3, 7); bits.push({ x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - b.r * 2, r: b.r * rnd(.14, .32), a, spin: rnd(-9, 9), c: k % 3 ? "#8b98b8" : "#ff4d5e", t: now }); }
@@ -52,7 +57,7 @@ function burst(b, i, d, W, H, now, big) {
 }
 function fire(b, i, W, H, now) {
   const h = hands[i], both = b.pair?.t && now - b.pair.t < TOGETHER; if (b.pair) b.pair.t = now;
-  h.kick = 1; beams.push({ i, x: b.x, y: b.y, t: now }); sfx("zap", { pan: b.x / W * 1.4 - .7, len: .22 });
+  h.kick = 1; h.lock = h.on = null; h.hold = 0; h.arm = []; h.rest = now + 300; shots++; beams.push({ i, x: b.x, y: b.y, t: now }); sfx("zap", { pan: b.x / W * 1.4 - .7, len: .22 });
   burst(b, i, both ? 4 : 1, W, H, now, both); if (!mega && gauge < FULL && ++gauge === FULL) { sfx("star"); }
   if (both) { pairs++; say("동시 격파! +3", W / 2, H * .3, now, "#ffe83d", 1.5); beep([784, 988, 1319], .07, "triangle", .2); }
 }
@@ -61,12 +66,14 @@ function ray(g, a, b, wide, color, alpha) {
   for (const [w, c, o] of [[2.4, color, .22], [1.3, color, .6], [.55, "#fff", 1]]) { g.globalAlpha = alpha * o; g.strokeStyle = c; g.lineWidth = wide * w; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
   g.restore();
 }
-function drone(g, b, now) {
-  const r = b.r, spin = Math.abs(Math.sin(now / 45 + b.sway)), hot = b.charge / CHARGE;
+function drone(g, b, now, U) {
+  const r = b.r, spin = Math.abs(Math.sin(now / 45 + b.sway)), by = hands.findIndex(h => h.lock === b), hot = by >= 0 ? 1 : 0;
   g.save(); g.translate(b.x + (reduced.matches ? 0 : rnd(-1, 1) * hot * r * .06), b.y); g.lineWidth = r * .09; g.strokeStyle = "#141c3d"; g.lineJoin = "round";
   for (const s of [-1, 1]) { g.fillStyle = "#5d6b93"; g.beginPath(); g.roundRect(s > 0 ? r * .5 : -r * 1.05, -r * .16, r * .55, r * .26, r * .1); g.fill(); g.stroke(); g.fillStyle = "#dfe8ffaa"; g.beginPath(); g.ellipse(s * r * 1.02, -r * .3, r * (.18 + spin * .32), r * .08, 0, 0, 7); g.fill(); }
   g.fillStyle = "#a9b6d6"; g.beginPath(); g.arc(0, 0, r * .72, 0, 7); g.fill(); g.stroke(); g.fillStyle = "#d8e1f7"; g.beginPath(); g.ellipse(-r * .2, -r * .38, r * .3, r * .15, -.5, 0, 7); g.fill();
-  g.fillStyle = "#141c3d"; g.beginPath(); g.arc(0, r * .06, r * .42, 0, 7); g.fill(); g.fillStyle = hot > 0 ? "#ffe83d" : "#ff4d5e"; g.beginPath(); g.arc(Math.sin(now / 500 + b.sway) * r * .12, r * .06, r * .22, 0, 7); g.fill(); g.restore();
+  g.fillStyle = "#141c3d"; g.beginPath(); g.arc(0, r * .06, r * .42, 0, 7); g.fill(); g.fillStyle = hot > 0 ? "#ffe83d" : "#ff4d5e"; g.beginPath(); g.arc(Math.sin(now / 500 + b.sway) * r * .12, r * .06, r * .22, 0, 7); g.fill();
+  if (hot) { g.lineCap = "round"; for (const [w, c] of [[.02, "#0a1238"], [.011, TINT[by]]]) { g.lineWidth = U * w; g.strokeStyle = c; g.beginPath(); for (let k = 0; k < 4; k++) { const sx = k % 2 ? 1 : -1, sy = k > 1 ? 1 : -1, q = r * 1.25; g.moveTo(sx * q, sy * q * .5); g.lineTo(sx * q, sy * q); g.lineTo(sx * q * .5, sy * q); } g.stroke(); } }   // 고정 표시
+  g.restore();
 }
 function palm(g, h, i, U, now, fill) {   // 손바닥의 빛과 조준점
   fx.glow(g, GLOW[i], h.x, h.y, U * (.1 + fill * .1 + h.kick * .12), .9);
@@ -81,22 +88,21 @@ run({
   scene: "laser", track: "balloon", duration: TIME + WARM, max: 1,   // 시험판이라 레이저 게임의 배경 그림을 빌려 쓴다
   title: "손바닥 광선",
   help: "<b>두 손바닥</b>으로 드론을 겨눠라!",
-  tips: [["hand", "겨누면 자동 발사"], ["star", "동시 격파 +3"], ["hand", "두 손 모아 초대형 광선"]],
+  tips: [["hand", "겨누고 팔을 쭉!"], ["star", "동시 격파 +3"], ["hand", "두 손 모아 초대형 광선"]],
   start(p, now) {
-    begun = now; t0 = 0; drones = []; bits = []; beams = []; words = []; score = killed = came = pairs = gauge = join = mega = warm = flip = 0; wave = body = lastP = null;
-    hands = [0, 1].map(() => ({ path: tracker(), aim: null, x: 0, y: 0, seen: 0, kick: 0, on: null }));
+    begun = now; t0 = 0; drones = []; bits = []; beams = []; words = []; score = killed = came = pairs = locks = shots = gauge = join = mega = warm = flip = 0; wave = body = lastP = null;
+    hands = [0, 1].map(() => ({ path: tracker(), aim: null, x: 0, y: 0, seen: 0, kick: 0, on: null, lock: null, hold: 0, left: 0, rest: 0, arm: [] }));
   },
   draw(g, W, H, slots, now, dt) {
     const U = Math.min(W, H), el = t0 ? (now - t0) / 1000 : 0, text = Math.min(U * .07, W * .05);
     if (el > TIME) {
-      let before = null; try { before = localStorage.getItem("arBeamTest"); localStorage.setItem("arBeamTest", score); } catch (e) {}
       const rate = killed / Math.max(1, came);
-      return { title: `격파 ${killed}/${came}` + (pairs ? ` · 동시 ${pairs}번` : "") + (before === null ? "" : ` · 지난번 ${before}`), points: score + "점", stars: rate > .8 ? 3 : rate > .5 ? 2 : 1 };
+      return { title: `고정 ${locks} · 발사 ${shots}`, points: score + "점", stars: rate > .8 ? 3 : rate > .5 ? 2 : 1 };
     }
     track(slots[0], W, H, now, dt);
     const [L, R] = hands, two = L.aim && R.aim;
     if (!t0) {
-      warm = two ? warm + dt : 0; label(g, "두 손바닥을 펴서 앞으로!", W / 2, H * .22, text, "#ffe83d");
+      warm = two ? warm + dt : 0; label(g, "팔을 살짝 굽히고 손바닥을 앞으로!", W / 2, H * .22, text, "#ffe83d");
       if (warm > 1.2 || (now - begun) / 1000 > WARM) { t0 = now; next = now + 900; beep([523, 784], .1); }
     } else {
       const w = WAVES.findLast(w => el >= w.at);
@@ -105,7 +111,7 @@ run({
       // 게이지가 차면 두 손을 모아 초대형 광선. 새 드론 떼가 함께 나타나고, 모은 손으로 휩쓴다
       if (!mega && gauge >= FULL) {
         join = two && far(L, R) < body.u * JOIN ? join + dt : Math.max(0, join - dt * 2);
-        if (join > .3 && el < TIME - 1) { mega = now; gauge = join = 0; sfx("boom"); sfx("charge", { len: .5 }); for (let i = 0; i < 6; i++) add(W, H, U * .08, now, .14 + i * .144, i % 2 ? rnd(.22, .34) : rnd(.44, .58), i < 3 ? -.12 : 1.12, null); }
+        if (join > .3 && el < TIME - 1) { mega = now; gauge = join = 0; for (const h of hands) { h.lock = h.on = null; h.hold = 0; h.arm = []; } sfx("boom"); sfx("charge", { len: .5 }); for (let i = 0; i < 6; i++) add(W, H, U * .08, now, .14 + i * .144, i % 2 ? rnd(.22, .34) : rnd(.44, .58), i < 3 ? -.12 : 1.12, null); }
       }
       if (mega && now - mega > MEGA * 1000) mega = 0;
     }
@@ -122,20 +128,27 @@ run({
         for (const b of drones) if (far(b, to) < b.r + U * .13 * k) { sfx("zap", { pan: b.x / W * 1.4 - .7, len: .15 }); burst(b, 0, 2, W, H, now, false); }
       }
     } else if (t0) {
-      // 손마다 가장 가까운 드론 하나를 충전한다. 두 손이 같은 드론을 겨누면 두 배로 빠르다
-      const hit = new Set();
+      // 손마다 가까운 드론을 CHARGE초 겨누면 고정되고, 고정된 동안 팔을 쭉 뻗으면 쏜다. 뻗느라 조준점이 튀어도 고정한 드론에 맞는다
       hands.forEach((h, i) => {
-        const b = h.aim && drones.filter(b => !b.gone && far(b, h.aim) < b.r * 1.15).sort((a, c) => far(a, h.aim) - far(c, h.aim))[0];
-        if (b) { if (b !== h.on) sfx("charge", { len: CHARGE, pan: b.x / W * 1.4 - .7 }); b.charge += dt; hit.add(b); fills[i] = b.charge / CHARGE; if (b.charge >= CHARGE) fire(b, i, W, H, now); }
-        h.on = b || null;
+        if (h.lock?.gone) h.lock = null;
+        const b = h.aim && drones.filter(b => !b.gone && b !== hands[1 - i].lock && far(b, h.aim) < b.r * 1.15).sort((a, c) => far(a, h.aim) - far(c, h.aim))[0];
+        if (b && b === h.lock) h.left = now;
+        else if (b) {
+          if (b !== h.on) { h.on = b; h.hold = 0; } h.hold += dt;
+          if (h.hold >= CHARGE) { h.lock = b; h.left = now; h.on = null; h.hold = 0; locks++; h.arm = h.arm.filter(a => now - a.t < 150); beep([1250 + i * 250], .07, "square", .1); }   // 고정하기 전에 팔을 옮긴 움직임은 잊는다
+        } else { h.hold = Math.max(0, h.hold - dt * 1.5); if (!h.hold) h.on = null; }
+        if (h.lock && now - h.left > KEEP * 1000) h.lock = null;
+        fills[i] = h.lock ? 1 : h.hold / CHARGE;
+        if (h.lock && now > h.rest && h.arm.length > 1 && h.arm.at(-1).v - Math.min(...h.arm.map(a => a.v)) > PUSH) fire(h.lock, i, W, H, now);
       });
-      for (const b of drones) if (!hit.has(b)) b.charge = Math.max(0, b.charge - dt * 1.5);
     }
     drones = drones.filter(b => !b.gone); bits = bits.filter(s => now - s.t < 800); beams = beams.filter(s => now - s.t < 200); words = words.filter(w => now - w.t < 1300);
-    for (const b of drones) drone(g, b, now);
+    for (const b of drones) drone(g, b, now, U);
     for (const s of bits) { s.vy += H * 1.3 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.a += s.spin * dt; g.save(); g.globalAlpha = 1 - (now - s.t) / 800; g.translate(s.x, s.y); g.rotate(s.a); g.fillStyle = s.c; g.strokeStyle = "#141c3d"; g.lineWidth = s.r * .2; g.beginPath(); g.rect(-s.r, -s.r * .6, s.r * 2, s.r * 1.2); g.fill(); g.stroke(); g.restore(); }
     for (const s of beams) ray(g, hands[s.i], s, U * .035 * (1 - (now - s.t) / 260), TINT[s.i], 1 - (now - s.t) / 200);
     hands.forEach((h, i) => { if (h.aim) palm(g, h, i, U, now, fills[i]); });
+    if (/[?&]debug/.test(location.search)) hands.forEach((h, i) => { if (h.arm.length) label(g, h.arm.at(-1).v.toFixed(2), W * (i ? .9 : .1), H * .8, U * .05, TINT[i]); });   // 팔 펴짐 값: 실제 폰에서 PUSH를 맞출 때 본다
+    if (shots < 3 && hands.some(h => h.lock)) label(g, "팔을 쭉 뻗어요!", W / 2, H * .72, text, "#ffe83d");
     // 초대형 광선 게이지
     if (t0 && !mega) {
       const w = Math.min(W * .4, U * .7), x = (W - w) / 2, y = H * .9, h = U * .03, ready = gauge >= FULL;
@@ -145,7 +158,7 @@ run({
     }
     for (const w of words) { const a = (now - w.t) / 1000, size = U * .06 * w.size * (reduced.matches ? 1 : Math.min(1, .5 + a * 5)); g.save(); g.globalAlpha = Math.min(1, (1.3 - a) * 3); label(g, w.text, w.x, w.y - a * U * .05, size, w.color); g.restore(); }
     scoreboard([score + "점"], t0 ? Math.max(0, Math.ceil(TIME - el)) + "초" : "준비", t0 && TIME - el <= 10);
-    if (/[?&]debug/.test(location.search)) window.game = { aims: hands.map(h => h.aim), drones, came, killed, pairs, gauge, FULL, mega, el, W, H };   // 가상 플레이어 검사용
+    if (/[?&]debug/.test(location.search)) window.game = { aims: hands.map(h => h.aim), locked: hands.map(h => h.lock), locks, shots, drones, score, came, killed, pairs, gauge, FULL, mega, el, W, H };   // 가상 플레이어 검사용
   }
 });
 </script></body></html>
