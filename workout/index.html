@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="../icons/icon-192.png"><title>저녁 운동</title>
+<style id="look">
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;color:#fff;font:800 16px/1.35 "Noto Sans KR","Apple SD Gothic Neo",sans-serif;background:linear-gradient(#1a4bb8,#0a1f63) fixed;word-break:keep-all;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}button{border:2px solid #fff;border-radius:99px;background:#3c5cb8;min-height:44px;padding:0 16px;cursor:pointer;touch-action:manipulation}button:active{transform:scale(.95)}:is(button,input):focus-visible{outline:4px solid #ffe83d;outline-offset:2px}
+main{max-width:1000px;margin:auto;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 104px max(14px,env(safe-area-inset-left))}
+header{display:flex;align-items:center;gap:12px}h1{flex:1;margin:0;font-size:28px;color:#ffe83d}#home{width:48px;height:48px;padding:0;font-size:22px}
+#week{display:flex;gap:6px;margin:12px 0;text-align:center;font-size:13px}#week div{flex:1;padding:6px 0;border-radius:12px;background:#ffffff1c}#week b{display:block;font-size:17px}#week .done{background:#2aa85a}#week .today{outline:2px solid #ffe83d}
+ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;margin:0;padding:0;list-style:none}
+li{display:grid;grid-template-columns:112px 1fr;gap:4px 12px;padding:12px;border-radius:20px;background:#0f2587;border:3px solid #ffc428}li.off{background:#1b2547;border-color:#7683ad}li.off canvas{opacity:.5}
+li canvas{width:112px;height:112px;border-radius:14px;background:#ffffff14}li h2{margin:0;font-size:20px}li p{margin:3px 0 0;font-size:14px;font-weight:600;color:#cfe0ff}li p b{color:#9dffb0}
+.row{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}.row .gap{flex:1}.num{display:inline-flex;align-items:center;gap:6px}.num button{width:44px;padding:0;font-size:22px}.num output{min-width:3.2em;text-align:center;font-size:19px;color:#ffe83d}
+.small{font-size:14px;padding:0 12px}.use[aria-pressed=true]{background:#2aa85a}.add{min-height:100px;border-radius:20px;border-style:dashed;background:#ffffff14;font-size:19px;width:100%}
+footer{position:fixed;inset:auto 0 0;display:flex;gap:12px;justify-content:center;align-items:center;padding:10px 14px max(10px,env(safe-area-inset-bottom));background:#081650f2}#go{flex:0 1 340px;min-height:60px;font-size:24px;background:linear-gradient(#ffd54a,#ff9d1e);color:#5a2a00}#go:disabled{filter:grayscale(1)}
+.note{font-size:13px;font-weight:600;color:#cfe0ff;margin:14px 2px}
+#check{max-width:640px;margin:auto;padding:20px;text-align:center}#check div{display:flex;gap:16px;justify-content:center}#check canvas{width:min(40vw,34vh);height:min(40vw,34vh);background:#ffffff1c;border-radius:20px}#check input{width:100%;height:52px;margin:14px 0;padding:0 16px;border-radius:14px;border:2px solid #fff;background:#0f2587;text-align:center;font-size:20px;user-select:text}#check .row{justify-content:center}
+</style></head><body>
+<script type="module">
+import { run, beep, sfx, label, reduced } from "../motionkit.js";
+import { picture, fx, stage } from "../motionart.js";
+import { MOVES } from "./moves.js";
+import { counter, recorder, dayOf, before, streak, spoken, ENOUGH } from "./count.js";
+
+// ── 저장: 운동 목록과 날짜별 기록은 이 기기에만 있다 ──
+const KEY = "arWorkout", GOAL = 20, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+let data = {}; try { data = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+data.sets ||= 1; data.log ||= {}; data.list ||= [];
+for (const m of MOVES) if (!data.list.some(o => o.id === m.id)) data.list.push({ id: m.id, goal: GOAL, on: !!m.on });   // 나중에 운동이 늘어도 쓰던 목록은 그대로 둔다
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch (e) { return false; } };
+const full = o => ({ how: "등록한 시작 자세에서 끝 자세까지 갔다가 돌아와요", good: "내가 직접 등록한 운동이에요", care: "아프면 바로 멈춰요", ...MOVES.find(m => m.id === o.id), ...o });
+const moves = () => data.list.map(full).filter(m => m.a && m.b);
+const go = query => location.replace("?n=1" + query + (/[?&]debug/.test(location.search) ? "&debug" : ""));
+
+// ── 음성: 엎드리면 화면이 안 보이므로 숫자와 안내를 읽어 준다 ──
+const talk = parent.speechSynthesis;
+function say(text) {
+  if (!talk) return; talk.cancel();
+  const u = new parent.SpeechSynthesisUtterance(text); u.lang = "ko-KR"; u.rate = 1.1; u.voice = talk.getVoices().find(v => /^ko/i.test(v.lang)) || null; talk.speak(u);
+}
+addEventListener("pagehide", () => talk?.cancel());
+
+// ── 동작 그림: 자세 숫자 11개로 막대 인형을 그린다 ──
+function figure(g, f, a, b, x, y, size, color = "#ffd23e") {
+  const points = f => { const s = [f[0], f[1]], k = [-f[4], -f[5]]; return { s, h: [0, 0], w: [s[0] + f[2], s[1] + f[3]], k, a: [k[0] + f[8], k[1] + f[9]] }; };
+  const all = [a, b].flatMap(f => Object.values(points(f)).concat([[f[0] * 1.45, f[1] * 1.45]])), xs = all.map(p => p[0]), ys = all.map(p => p[1]), mid = v => (Math.min(...v) + Math.max(...v)) / 2, wide = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 2.2) + .5;
+  const q = points(f), line = (w, c, ...l) => { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); l.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.stroke(); }, side = (p, d) => [p[0] + d, p[1]];
+  g.save(); g.translate(x, y); g.scale(size / wide, size / wide); g.translate(-mid(xs), -mid(ys)); g.lineCap = g.lineJoin = "round";
+  for (const d of [-1, 1]) {
+    line(.15, d < 0 ? "#e8a92a" : color, side(q.h, d * .08), side(q.k, d * f[7] / 2), side(q.a, d * f[10] / 2));
+    const s = side(q.s, d * .16), w = side(q.w, d * f[6] / 2), dx = w[0] - s[0], dy = w[1] - s[1], n = Math.hypot(dx, dy) || 1, bend = Math.sqrt(Math.max(0, .25 - n * n / 4)), out = Math.abs(q.s[0]) > .3 ? 1 : d;   // 팔 길이 1에 맞춰 팔꿈치를 굽힌다
+    line(.12, d < 0 ? "#e8a92a" : color, s, [(s[0] + w[0]) / 2 + out * Math.abs(dy) / n * bend, (s[1] + w[1]) / 2 + Math.abs(dx) / n * bend], w); g.fillStyle = "#fff"; g.beginPath(); g.arc(...w, .1, 0, 7); g.fill();
+  }
+  line(.28, color, q.s, q.h); g.fillStyle = color; g.beginPath(); g.arc(f[0] * 1.38, f[1] * 1.38, .21, 0, 7); g.fill(); g.restore();
+}
+const pose = (m, k) => m.a.map((v, i) => v + (m.b[i] - v) * k), wave = now => reduced.matches ? 1 : clamp(.5 - .75 * Math.cos(now / 1000 * 2.1), 0, 1);
+
+// ── 준비 화면 ──
+const query = new URLSearchParams(location.search), $ = s => document.querySelector(s);
+function home() {
+  const today = new Date(), run = streak(data.log, today), n = data.log[dayOf(today)]?.n || 0;
+  document.body.innerHTML = `<main><header><button id="home" aria-label="메인으로">✕</button><h1>저녁 운동</h1><span>${run ? `🔥 ${run}일 연속` : ""}</span></header>
+    <div id="week" aria-label="최근 7일 기록">${[6, 5, 4, 3, 2, 1, 0].map(i => { const d = before(today, i), l = data.log[dayOf(d)]; return `<div class="${l?.done ? "done" : ""} ${i ? "" : "today"}">${i ? "일월화수목금토"[d.getDay()] : "오늘"}<b>${l?.n || "·"}</b></div>`; }).join("")}</div>
+    <ul></ul><p class="note">폰을 세워 두고 온몸이 보이게 물러나세요. 바닥 운동은 카메라에 옆모습이 보이게 해 주세요. 아프거나 어지러우면 바로 멈추세요.<br>영상은 저장하거나 보내지 않아요. 등록한 자세와 횟수만 이 기기에 남아요.</p></main>
+    <footer><span class="num"><button id="less" aria-label="세트 줄이기">−</button><output id="sets"></output><button id="more" aria-label="세트 늘리기">+</button></span><button id="go">운동 시작</button></footer>`;
+  const list = $("ul"), views = [];
+  function fill() {
+    const all = moves(); views.length = 0; list.innerHTML = ""; save();
+    all.forEach((m, i) => {
+      const o = data.list.find(o => o.id === m.id), li = document.createElement("li"); li.className = o.on ? "" : "off"; li.dataset.id = m.id;
+      li.innerHTML = `<canvas width="224" height="224" aria-hidden="true"></canvas><div><h2>${esc(m.name)}</h2><p>${m.how}</p><p><b>${m.good}</b></p></div><div class="row"><button class="use small" aria-pressed="${!!o.on}">${o.on ? "✓ 세트에 있음" : "세트에 넣기"}</button><span class="num"><button class="less" aria-label="횟수 줄이기">−</button><output>${o.goal}회</output><button class="more" aria-label="횟수 늘리기">+</button></span><span class="gap"></span>${i ? '<button class="up small" aria-label="순서 앞으로">▲</button>' : ""}<button class="tune small">내 자세로 재기</button>${o.a && MOVES.some(x => x.id === o.id) ? '<button class="reset small">기본 자세로</button>' : ""}${MOVES.some(x => x.id === o.id) ? "" : '<button class="del small">삭제</button>'}</div>`;
+      const on = (s, f) => { const b = li.querySelector(s); if (b) b.onclick = () => f(b); };
+      const step = d => () => { o.goal = clamp(o.goal + d, 1, 99); li.querySelector("output").textContent = o.goal + "회"; save(); };
+      on(".use", () => { o.on = !o.on; fill(); }); on(".less", step(-1)); on(".more", step(1)); on(".tune", () => go("&add=" + o.id)); on(".reset", () => { delete o.a; delete o.b; fill(); });
+      on(".up", () => { const at = data.list.indexOf(o), to = data.list.findIndex(x => x.id === all[i - 1].id); data.list.splice(at, 1); data.list.splice(to, 0, o); fill(); });
+      on(".del", b => { if (b.dataset.sure) { data.list = data.list.filter(x => x !== o); fill(); } else { b.dataset.sure = 1; b.textContent = "한 번 더 누르면 삭제"; } });
+      list.append(li); views.push([li.querySelector("canvas").getContext("2d"), m]);
+    });
+    list.insertAdjacentHTML("beforeend", `<button class="add">＋ 내 동작 추가<br><small>카메라 앞에서 두 번 따라 하면 끝</small></button>`); list.lastChild.onclick = () => go("&add=new");
+    $("#sets").textContent = data.sets + "세트"; $("#go").disabled = !data.list.some(o => o.on);
+  }
+  const sets = d => () => { data.sets = clamp(data.sets + d, 1, 9); $("#sets").textContent = data.sets + "세트"; save(); };
+  $("#less").onclick = sets(-1); $("#more").onclick = sets(1); $("#home").onclick = () => parent.quitGame(); $("#go").onclick = () => go("&go=1"); fill();
+  const draw = now => { for (const [g, m] of views) { g.clearRect(0, 0, 224, 224); figure(g, pose(m, wave(now)), m.a, m.b, 112, 112, 210); } if (!reduced.matches) requestAnimationFrame(draw); };
+  requestAnimationFrame(draw); if (reduced.matches) new MutationObserver(() => draw(0)).observe(list, { childList: true });
+}
+
+// 등록한 두 자세를 보여 주고 이름을 정한다
+function check(id, got) {
+  const old = id !== "new" && full(data.list.find(o => o.id === id)), mine = data.list.filter(o => /^my/.test(o.id)).length;
+  document.body.innerHTML = `<section id="check"><h1>이 동작이 맞나요?</h1><div><figure style="margin:0"><canvas width="300" height="300"></canvas><figcaption>시작</figcaption></figure><figure style="margin:0"><canvas width="300" height="300"></canvas><figcaption>끝</figcaption></figure></div>
+    <input maxlength="14" aria-label="동작 이름" value="${esc(old ? old.name : `내 동작 ${mine + 1}`)}" ${old ? "readonly" : ""}><div class="row"><button id="again">다시 등록</button><button id="cancel">취소</button><button id="go" style="flex:0 1 200px">저장</button></div></section>`;
+  document.querySelectorAll("canvas").forEach((c, i) => figure(c.getContext("2d"), i ? got.b : got.a, got.a, got.b, 150, 150, 280));
+  const end = () => { sessionStorage.removeItem(KEY); go(""); };
+  $("#again").onclick = () => { sessionStorage.removeItem(KEY); go("&add=" + id); }; $("#cancel").onclick = end;
+  $("#go").onclick = () => {
+    if (old) Object.assign(data.list.find(o => o.id === id), got);
+    else data.list.push({ id: "my" + Date.now(), name: $("input").value.trim() || `내 동작 ${mine + 1}`, goal: GOAL, on: true, ...got });
+    save(); end();
+  };
+}
+
+// ── 카메라 화면에 함께 쓰는 그리기 ──
+const disc = picture("count"), burst = picture("burst"), star = picture("star"), moti = picture("moti-run");
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+function bones(g, p, U, color) {
+  if (!p) return; g.save(); g.lineCap = "round";
+  for (const [w, c] of [[.017, "#0a1440aa"], [.009, color]]) { g.lineWidth = U * w; g.strokeStyle = c; g.beginPath(); for (const [a, b] of BONES) if (p[a].v > .4 && p[b].v > .4) { g.moveTo(p[a].x, p[a].y); g.lineTo(p[b].x, p[b].y); } g.stroke(); }
+  g.restore();
+}
+function panel(g, x, y, w, h, fill = "#0e1a5ce0", edge = "#ffc428") { g.fillStyle = fill; g.strokeStyle = edge; g.lineWidth = Math.max(2, h * .012 + 2); g.beginPath(); g.roundRect(x, y, w, h, Math.min(w, h) * (h > w * .3 ? .08 : .18)); g.fill(); g.stroke(); }
+function words(g, text, x, y, w, size, color) {   // 낱말 단위로 줄을 바꿔 쓰고 다음 줄 자리를 돌려준다
+  g.font = `bold ${size}px sans-serif`; let row = "";
+  for (const word of text.split(" ")) { const next = row ? row + " " + word : word; if (row && g.measureText(next).width > w) { label(g, row, x, y, size, color, "left"); y += size * 1.35; row = word; g.font = `bold ${size}px sans-serif`; } else row = next; }
+  label(g, row, x, y, size, color, "left"); return y + size * 1.35;
+}
+const notice = (g, W, H, U, text, color, k = 0) => { const s = Math.min(U * .055, W * .9 / text.length); panel(g, W / 2 - s * text.length * .52, H * .86 - s, s * text.length * 1.04, s * 2); label(g, text, W / 2, H * .86, s, color); if (k > 0) { g.fillStyle = "#63e36b"; g.fillRect(W / 2 - s * text.length * .45, H * .86 + s * .68, s * text.length * .9 * k, s * .16); } };
+function gauge(g, W, H, U, at) {
+  const x = W - U * .07, y0 = H * .2, y1 = H * .72, y = y1 - (y1 - y0) * at, w = U * .034;
+  g.fillStyle = "#0a1032d0"; g.beginPath(); g.roundRect(x - w, y0 - w * .5, w * 2, y1 - y0 + w, w); g.fill(); g.strokeStyle = "#ffc428"; g.lineWidth = U * .006; g.stroke();
+  if (y1 - y > w) { g.fillStyle = at > ENOUGH ? "#63e36b" : "#ffb52e"; g.beginPath(); g.roundRect(x - w * .55, y, w * 1.1, y1 - y, w * .55); g.fill(); }
+  const line = y1 - (y1 - y0) * ENOUGH; g.fillStyle = "#fff"; g.fillRect(x - w * 1.5, line, w * 2.5, U * .006);
+  label(g, "끝", x, y0 - U * .035, U * .034, "#9dff9d"); label(g, "시작", x, y1 + U * .045, U * .034, "#ffd65c"); moti(g, x - U * .115, clamp(y, y0 + U * .07, y1 - U * .03), 0, U * .14);
+}
+
+// ── 운동하기 ──
+const GUIDE = 5000, REST = 1500;
+let plan, step, guideAt, count, pop, flash, endAt, total, tip, tipAt, spokenAt;
+function enter(now, first) {
+  const m = plan[step], done = first ? "" : step % (plan.length / data.sets) ? "완료! 다음은 " : "한 세트 완료! 다음은 ";
+  count = counter(m.a, m.b); guideAt = now + (first ? 0 : REST); flash = pop = null; tip = ""; spokenAt = 0;
+  m.line = `${done}${m.name}. ${m.set ? "" : `${m.how}. ${m.good}. `}${m.side ? "옆모습이 보이게, " : ""}시작 자세를 잡아 주세요.`;
+}
+const today = () => data.log[dayOf(new Date())] ||= { n: 0 };
+const workout = {
+  title: "저녁 운동", scene: "mugung", max: 1, floor: true, plain: true, help: "<b>끝 자세까지</b> 크게 움직이면 한 번!", tips: [["hand", "시작 자세로 1초"], ["star", "끝까지 가면 하나!"]],
+  start(n, now) {
+    const chosen = moves().filter(m => m.on); plan = Array.from({ length: data.sets }, (_, set) => chosen.map(m => ({ ...m, set }))).flat();
+    step = total = 0; endAt = 0; enter(now, true);
+  },
+  stop() { talk?.cancel(); save(); },
+  draw(g, W, H, [p], now) {
+    const U = Math.min(W, H), wide = W > H, m = plan[step], guide = now - guideAt;
+    if (endAt) {
+      bones(g, p, U, "#63e36b"); label(g, "오늘 운동 끝!", W / 2, H * .42, U * .12, "#ffe83d"); if (now < endAt) return;
+      const days = streak(data.log, new Date()); return { title: days > 1 ? `${days}일 연속!` : "오늘 운동 끝!", points: total + "회", stars: 3 };
+    }
+    if (!spokenAt && guide > -REST + 900) { spokenAt = now; say(m.line); }   // 마지막 숫자를 다 읽은 뒤에 안내한다
+    const e = guide > (m.set ? 0 : GUIDE) ? count.see(p, now / 1000) : null;
+    if (e === "go") { say("시작!"); beep([660, 880], .12); flash = now; }
+    if (e === "short") { tip = "조금만 더 크게!"; tipAt = now; say("조금만 더!"); }
+    if (e === "hit") {
+      total++; today().n++; save(); tip = ""; pop = { n: count.count, t: now }; say(spoken(count.count)); beep([520 + count.count % 10 * 45, 780 + count.count % 10 * 68], .09);
+      fx.hit({ x: wide ? W * .76 : W * .5, y: wide ? H * .36 : H * .3, W, H, r: U * .09, color: "gold", big: count.count % 10 === 0, now });
+    }
+    bones(g, p, U, pop && now - pop.t < 350 ? "#63ff78" : count.armed ? "#4cc8ff" : "#e6e6e6");
+    // 왼쪽 위: 운동 이름과 횟수
+    const size = U * .045, head = `${step + 1}/${plan.length} ${m.name}`; g.font = `bold ${size}px sans-serif`;
+    panel(g, U * .025, U * .025, g.measureText(head).width + size * 1.4, size * 1.9); label(g, head, U * .025 + size * .7, U * .025 + size, size, "#fff", "left");
+    const k = pop ? 1 + .18 * Math.max(0, 1 - (now - pop.t) / 300) : 1, cx = U * .17, cy = U * .27; disc(g, cx, cy, U * .28 * k); label(g, String(count.count), cx, cy - U * .015, U * .13 * k, "#ffe14d"); label(g, `/ ${m.goal}회`, cx, cy + U * .08, U * .035);
+    gauge(g, W, H, U, count.armed ? count.at : 0);
+    const next = plan[step + 1]; if (count.armed && next) label(g, `다음: ${next.name}`, U * .03, H - U * .05, U * .036, "#cfe0ff", "left");
+    if (pop && now - pop.t < 900) {
+      const a = (now - pop.t) / 1000, s = Math.min(1, a / .12), x = wide ? W * .76 : W * .5, y = wide ? H * .36 : H * .3; burst(g, x, y, U * (.1 + .26 * s)); label(g, `${spoken(pop.n)}!`, x, y, U * .1 * (.6 + .4 * s) * Math.min(1, 4 / (spoken(pop.n).length + 1)), "#ffe14d");
+      if (!reduced.matches) for (let i = 0; i < 12; i++) { const q = i / 12 * 6.283, r = U * (.1 + .32 * a); star(g, x + Math.cos(q) * r, y + Math.sin(q) * r + U * .2 * a * a, U * .05 * (1 - a)); }
+    }
+    // 시작 전 안내: 어떤 동작이고 어디에 좋은지
+    if (!count.armed && !m.set && guide > 0 && (guide < GUIDE || guide < 9000 && !count.hold)) {   // 5초 뒤부터는 자세를 잡으면 바로 넘어간다
+      const w = Math.min(W * .94, U * 1.5), h = wide ? U * .62 : U * 1.25, x = (W - w) / 2, y = (H - h) / 2 + U * .04, f = wide ? h * .86 : U * .5; panel(g, x, y, w, h, "#0e1a5cf2");
+      figure(g, pose(m, wave(guide)), m.a, m.b, wide ? x + f * .58 : W / 2, wide ? y + h / 2 : y + f * .56, f);
+      const tx = wide ? x + f * 1.14 : x + U * .06, tw = x + w - tx - U * .04, s = U * .042; let ty = wide ? y + U * .085 : y + f * 1.14;
+      label(g, m.name, tx, ty, s * 1.45, "#ffe83d", "left"); ty = words(g, m.how, tx, ty + s * 1.9, tw, s, "#fff"); ty = words(g, "👍 " + m.good, tx, ty + s * .35, tw, s, "#9dffb0"); words(g, "⚠ " + m.care, tx, ty + s * .35, tw, s * .9, "#ffd08a");
+      g.fillStyle = "#63e36b"; g.fillRect(x + w * .05, y + h - U * .022, w * .9 * Math.min(1, guide / GUIDE), U * .01);
+    } else if (!count.armed && guide > 0) {
+      const f = U * .3; panel(g, U * .03, H - f - U * .03, f, f); figure(g, m.a, m.a, m.b, U * .03 + f / 2, H - f / 2 - U * .03, f * .88); label(g, "시작 자세", U * .03 + f / 2, H - f - U * .06, U * .04, "#ffe14d");
+      notice(g, W, H, U, count.hold > .1 ? "그대로 1초만!" : m.side ? "옆모습이 보이게 시작 자세!" : "시작 자세를 잡아 주세요", "#ffe14d", count.hold);
+    } else if (!count.armed) notice(g, W, H, U, "완료! 잘했어요", "#9dff9d");
+    else if (flash && now - flash < 1000) notice(g, W, H, U, "시작!", "#9dff9d");
+    else if (tip && now - tipAt < 1500) notice(g, W, H, U, tip, "#ffb52e");
+    if (count.count >= m.goal) skip(now);
+  }
+};
+function skip(now) {   // 다음 운동으로. 마지막이었으면 마무리한다
+  if (endAt) return;
+  const reached = count.count >= plan[step].goal; plan[step].full = reached;
+  if (++step < plan.length) { const old = pop; enter(now, false); if (reached) pop = old; return; }
+  step--; endAt = now + 2600; if (plan.every(m => m.full)) today().done = true; save(); sfx("star"); setTimeout(() => say("오늘 운동 끝! 정말 잘했어요."), 900);
+}
+
+// ── 내 동작 등록 ──
+let tape, began, news, newsAt;
+const tell = (text, now) => { news = text; newsAt = now; say(text); };
+const register = {
+  title: "동작 등록", scene: "mugung", max: 1, floor: true, plain: true, help: "<b>두 번</b> 따라 하면 등록 끝!", tips: [["hand", "시작 자세로 멈추기"], ["star", "끝까지 천천히 2번"]],
+  start(n, now) { tape = recorder(); began = now; tell("시작 자세를 잡고 멈춰 주세요", now); },
+  stop() { talk?.cancel(); },
+  draw(g, W, H, [p], now) {
+    const U = Math.min(W, H), e = now - began > 5000 ? tape.see(p, now / 1000) : null;   // 자리를 잡을 시간을 준다
+    if (e) beep([660, 990], .12);
+    if (e === "start") tell("좋아요! 끝 자세까지 천천히 갔다가 돌아오세요", now);
+    if (e === "once") tell("한 번 더 똑같이 해 주세요", now);
+    if (e === "differ") tell("조금 달랐어요. 한 번 더 해 주세요", now);
+    if (e === "done") { sessionStorage.setItem(KEY, JSON.stringify({ id: query.get("add"), a: tape.a.map(v => +v.toFixed(3)), b: tape.b.map(v => +v.toFixed(3)) })); go(""); return; }
+    bones(g, p, U, tape.a ? "#4cc8ff" : "#ffe14d"); gauge(g, W, H, U, clamp(tape.at, 0, 1));
+    disc(g, U * .17, U * .2, U * .28); label(g, tape.a ? tape.reps + "/2" : "준비", U * .17, U * .195, U * .085, "#ffe14d");
+    if (tape.a && now - newsAt > 9000) tell(tape.reps ? "처음 자세로 돌아오면 끝나요" : "더 크게 움직이고 처음 자세로 돌아오세요", now);
+    if (!tape.a && now - newsAt > 9000) tell("시작 자세로 가만히 멈춰 주세요", now);
+    notice(g, W, H, U, news, "#ffe14d", tape.a ? 0 : tape.hold);
+  }
+};
+
+// ── 화면 고르기 ──
+if (!window.frameElement) location.replace("../");
+else {
+  let got = null; try { got = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) {}
+  const mode = query.has("go") && moves().some(m => m.on) ? workout : query.has("add") && (query.get("add") === "new" || data.list.some(o => o.id === query.get("add"))) ? register : null;
+  if (mode) {
+    $("#look").remove(); run(mode);
+    if (mode === workout) {
+      document.head.insertAdjacentHTML("beforeend", "<style>#skip2{position:fixed;right:calc(max(2vmin,env(safe-area-inset-right)) + clamp(44px,11vmin,72px) + 12px);bottom:max(2vmin,env(safe-area-inset-bottom));min-height:44px;padding:0 16px;border:2px solid #fff;border-radius:99px;background:#0f2587d0;font-size:16px}body:has(#hud[hidden]) #skip2{display:none}</style>");
+      document.body.insertAdjacentHTML("beforeend", '<button id="skip2">건너뛰기 ▶</button>'); $("#skip2").onclick = () => plan && skip(performance.now());
+    }
+  } else if (got && got.a && got.b) check(got.id, { a: got.a, b: got.b });
+  else home();
+}
+</script></body></html>

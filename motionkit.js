@@ -91,7 +91,7 @@ export function label(g, s, x, y, size, color = "#fff", align = "center") {
   g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
 }
 
-/* game: { title, help, max(최대 인원, 기본 2), feet(발끝까지 보여야 시작), start(players, now, W, H, ac), draw(g, W, H, slots, now, dt, lag) -> 끝나면 결과 객체 }
+/* game: { title, help, max(최대 인원, 기본 2), feet(발끝까지 보여야 시작), floor(엎드리거나 눕는 운동), plain(명장면 없이 바로 결과), start(players, now, W, H, ac), draw(g, W, H, slots, now, dt, lag) -> 끝나면 결과 객체 }
    slots[i] = i번 참가자의 관절 33개 [{x,y,v}] (거울 좌표, 픽셀) 또는 null */
 export function run(game) {
   // 인원은 메인 화면에서 고른다. 게임 주소로 바로 들어오면 메인으로 보낸다
@@ -102,10 +102,11 @@ export function run(game) {
   const menu = $("#menu"), msg = $("#msg"), quit = $("#quit");
   let pending = false, busy = false, playing = false, people = [], seats = [], lastV = -1, lastDet = 0, seenAt = 0, fps = 0, prev = 0, ready = 0, waiting = 0, tick = 0;
 
+  const reach = game.floor ? 4.5 : 3.2;   // 누우면 몸이 옆으로 길다
   async function detect(now, W, H) {
     pending = true;
     try {
-      const found = await motion.detect(playing === true && players === 1 && seats[0]?.last > now - 500 && [W - seats[0].mx - seats[0].u * 3.2, W - seats[0].mx + seats[0].u * 3.2]);
+      const found = await motion.detect(playing === true && players === 1 && seats[0]?.last > now - 500 && [W - seats[0].mx - seats[0].u * reach, W - seats[0].mx + seats[0].u * reach]);
       if (v.videoWidth !== W) return;
       people = track(found.map(p => p.map(q => ({ x: (1 - q.x) * W, y: q.y * H, v: q.visibility ?? 1 }))), W, H, (now - lastDet) / 1000);
       fps = fps * .9 + 100 / Math.max(now - lastDet, 1); lastDet = now;
@@ -130,7 +131,7 @@ export function run(game) {
     await motion.open();
     full();
     msg.textContent = "동작 인식 불러오는 중… (처음엔 조금 걸려요)";
-    await motion.load(players);
+    await motion.load(game.floor ? 2 : players);   // 바닥 운동은 뒤에 앉은 사람과 헷갈리지 않게 한 명 더 찾아서 고른다
   }
   let backing;
   function stop(text) {
@@ -138,6 +139,7 @@ export function run(game) {
     game.stop?.(); motion.own(players === 1 && seats[0]);
     stage.show(false); playing = false; quit.style.display = "none";
     if (typeof text === "string") { reel.stop(); menu.style.display = "flex"; msg.textContent = text; return; }
+    if (game.plain) { msg.textContent = ""; menu.style.display = "flex"; stage.finish(text, players, game.scene); return; }
     // 명장면을 먼저 보고 결과로 간다. 넘기기를 누르면 바로 메인 화면으로 나간다
     msg.textContent = "";
     const bgm = () => soundtrack(ac, "trot", ac.currentTime + .1, 60 / SONGS.trot.bpm, 240);
@@ -166,7 +168,7 @@ export function run(game) {
   // 구경꾼이 움직여도 옮겨 가지 않는다. 1.2초 넘게 안 보일 때만 다시 고른다
   function seat(W, now) {
     const all = people.map(p => {
-      const mx = (p[11].x + p[12].x) / 2, my = (p[11].y + p[12].y) / 2, hip = p[23].v > .5 ? (p[23].y + p[24].y) / 2 - my : 0;
+      const mx = (p[11].x + p[12].x) / 2, my = (p[11].y + p[12].y) / 2, hy = (p[23].y + p[24].y) / 2 - my, hip = p[23].v > .5 ? game.floor ? Math.hypot((p[23].x + p[24].x) / 2 - mx, hy) : hy : 0;
       return { p, mx, my, u: Math.max(Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y), hip * .65) };
     });
     const old = seats, used = new Set(); seats = [];
@@ -177,6 +179,7 @@ export function run(game) {
       let a;
       if (o && now - o.last < 1200) a = free.filter(a => away(a) < o.u * (1.2 + (now - o.last) / 700) && a.u > o.u * .55 && a.u < o.u * 1.8).sort((a, b) => away(a) - away(b))[0];
       else a = best;
+      if (game.floor && a && best && rank(best) > rank(a) * 1.6) a = best;   // 구경꾼에게 옮겨 갔으면 크게 보이는 사람에게 돌아온다
       if (playing !== true && best && (!a || rank(best) > rank(a) * 1.25)) a = best;   // 시작 전에는 더 알맞은 사람으로 바꾼다
       if (a) { used.add(a); seats[i] = { ...a, last: now }; } else seats[i] = o ? { ...o, p: null } : null;
     }
@@ -212,7 +215,7 @@ export function run(game) {
           label(g, H > W ? "가로로 돌리면 더 넓어요" : "뒤로 물러나 준비하세요", W / 2, H * .77, Math.min(U * .07, W * .06));
           stage.count(g, W / 2, H / 2, U * .39, left);
         } else {
-          playing = true; fx.reset(W, H, players); reel.begin(game.scene || game.track); fx.onHit = e => reel.hit(e, seats); game.start(players, now, W, H, ac);
+          playing = true; fx.reset(W, H, players); if (!game.plain) { reel.begin(game.scene || game.track); fx.onHit = e => reel.hit(e, seats); } game.start(players, now, W, H, ac);
           if (game.track) { const song = pickSong(); backing = soundtrack(ac, song.id, ac.currentTime + .05, 60 / song.bpm, Math.round(game.duration * song.bpm / 60)); }
         }
       }
@@ -223,7 +226,7 @@ export function run(game) {
       const end = game.draw(g, W, H, curSlots, now, dt, performance.now() - (seenAt || now));
       if (end) { g.restore(); fx.clear(); beep([523, 659, 784, 1047], .14); stop(end); return; }
       fx.endWorld(g, W, H, now, dt);
-      reel.film(c, now, seats, v);
+      if (!game.plain) reel.film(c, now, seats, v);
       if (credit && ac.currentTime < credit.until) label(g, "♪ " + credit.title, W * .015, H * .955, Math.min(W, H) * .042, "#fff", "left");   // 시작할 때 노래 제목
     }
     if (playing) {
